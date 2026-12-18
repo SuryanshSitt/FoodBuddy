@@ -7,9 +7,9 @@ The proposal and implementation plan define the requirements. The user's attache
 | Area | Decision |
 | --- | --- |
 | Delivery scope | Build FoodBuddy as a shared-household pantry, recipe, cooking and personal nutrition application. Start with local operation. |
-| Delivery workflow | Deliver one approved vertical slice at a time. Include migration, backend, validation, authorization, tests and React UI as applicable. Run the full test suite and report the results before proceeding. |
-| Database | Use file-based H2 in PostgreSQL compatibility mode. Keep Flyway migrations and persistence portable, with PostgreSQL adoption through configuration. Use `NUMERIC(16,3)` for quantities. |
-| Database verification | Run the full suite, including concurrency, retry and rollback tests, against H2 initially. Defer PostgreSQL integration and final locking verification until PostgreSQL is adopted. |
+| Delivery workflow | Deliver one approved vertical slice at a time. Include backend, validation, authorization, tests and React UI as applicable. Run the full test suite and report the results before proceeding. |
+| Database | Use embedded file-based H2 only. Hibernate manages the schema with `ddl-auto=update`; tests use an isolated in-memory H2 database with `create-drop`. No Flyway migrations or PostgreSQL driver are required. Use `NUMERIC(16,3)` for quantities. |
+| Database verification | Run the full suite, including concurrency, retry and rollback tests, against H2. PostgreSQL adoption and its database-specific verification are deferred. |
 | Authentication | Email and password with Spring Security cookie-based sessions. Defer email verification and password reset. |
 | Household membership | A person without a household may create one or join an existing household by its random, unguessable join ID. Each person belongs to at most one household. The join ID is separate from the database key. Owners can regenerate the join ID and remove members. Members can leave. |
 | Roles | Owners and members can manage shared recipes and stock. Household administration is owner-only. |
@@ -23,10 +23,10 @@ The proposal and implementation plan define the requirements. The user's attache
 | Incomplete nutrition | An incomplete macro profile blocks portion logging. An explicit zero is valid. This corrects the conflicting wording in the plan. |
 | Recipe serving changes | When base servings change, require completion or reconfirmation of the macro profile. |
 | Barcode | Provide a Scan navigation item and a page saying barcode scanning is coming soon. |
-| Backend package | Normalize `com.example.FoodBuddy` to `com.example.foodbuddy` during foundation setup. |
+| Backend package | Use `com.example.foodbuddy` with layer-based packages including `models`, `controllers`, `repositories`, `services`, `config`, `filters`, and `exceptions`. |
 | UI | React and TypeScript, minimal styling, one accent colour and typeface, 8 px spacing, responsive from 360 px, keyboard access and WCAG AA contrast. Approve design tokens, Pantry and Cooking sketches, and UI libraries before building screens. |
 | Git | Create a branch per approved slice, use small Conventional Commits with their tests, and report the branch log. Push, merge and history rewrites require user approval. |
-| Slice 1 verification | The user approved starting foundation code while deferring JDK setup, then provided OpenJDK 27.0.1.1 for verification. Keep the Maven compilation target at Java 21. The full Maven build and local file-database restart checks passed with the supplied JDK. |
+| Slice 1 verification | The user provided OpenJDK 27.0.1.1 for verification. Keep the Maven compilation target at Java 21. |
 
 ## Open decisions
 
@@ -38,11 +38,15 @@ The proposal and implementation plan define the requirements. The user's attache
 
 Additional ambiguities and conflicting requirements must be raised before implementation depends on them.
 
+## Foundation simplification
+
+Following the initial foundation commit, the user requested H2-only operation without a migration directory and a conventional layered package structure. These decisions supersede the proposal, plan and earlier decisions about Flyway, PostgreSQL compatibility mode and feature-oriented packages.
+
 ## Acceptance mapping
 
 | Slice | Goal | Functional requirements | Use cases |
 | --- | --- | --- | --- |
-| 1 | Backend foundation | Infrastructure | Fresh migration and build |
+| 1 | Backend foundation | Infrastructure | H2 startup, persistence and build |
 | 2 | React shell and Scan | Additional approved scope | App startup and Scan page |
 | 3 | Authentication and household | Additional approved scope | Household boundaries |
 | 4 | Ingredients | FR1 | UC01 |

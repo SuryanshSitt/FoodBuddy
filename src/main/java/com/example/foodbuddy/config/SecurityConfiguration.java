@@ -1,4 +1,4 @@
-package com.example.foodbuddy.shared.security;
+package com.example.foodbuddy.config;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;

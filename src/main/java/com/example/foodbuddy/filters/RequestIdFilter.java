@@ -1,4 +1,4 @@
-package com.example.foodbuddy.shared.api;
+package com.example.foodbuddy.filters;
 
 import java.io.IOException;
 import java.util.UUID;

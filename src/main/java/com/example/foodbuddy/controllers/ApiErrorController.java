@@ -1,5 +1,6 @@
-package com.example.foodbuddy.shared.api;
+package com.example.foodbuddy.controllers;
 
+import com.example.foodbuddy.filters.RequestIdFilter;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.webmvc.error.ErrorController;

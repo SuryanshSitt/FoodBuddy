@@ -1,5 +1,6 @@
-package com.example.foodbuddy.shared.api;
+package com.example.foodbuddy.exceptions;
 
+import com.example.foodbuddy.filters.RequestIdFilter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;

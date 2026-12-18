@@ -1,7 +1,8 @@
-package com.example.foodbuddy.shared.api;
+package com.example.foodbuddy.exceptions;
 
 import java.util.List;
 
+import com.example.foodbuddy.filters.RequestIdFilter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;

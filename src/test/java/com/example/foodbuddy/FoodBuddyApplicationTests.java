@@ -6,11 +6,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.UUID;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,16 +19,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 class FoodBuddyApplicationTests {
     @Autowired
-    private Flyway flyway;
+    private JdbcTemplate jdbcTemplate;
 
     @Value("${local.server.port}")
     private int port;
 
     @Test
     void contextLoads() {
-        assertThat(flyway.info().applied())
-                .anySatisfy(migration -> assertThat(migration.getVersion().getVersion()).isEqualTo("1"));
-        assertThat(flyway.info().pending()).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT 1", Integer.class)).isEqualTo(1);
     }
 
     @Test
