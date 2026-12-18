@@ -10,8 +10,8 @@ The proposal and implementation plan define the requirements. The user's attache
 | Delivery workflow | Deliver one approved vertical slice at a time. Include backend, validation, authorization, tests and React UI as applicable. Run the full test suite and report the results before proceeding. |
 | Database | Use embedded file-based H2 only. Hibernate manages the schema with `ddl-auto=update`; tests use an isolated in-memory H2 database with `create-drop`. No Flyway migrations or PostgreSQL driver are required. Use `NUMERIC(16,3)` for quantities. |
 | Database verification | Run the full suite, including concurrency, retry and rollback tests, against H2. PostgreSQL adoption and its database-specific verification are deferred. |
-| Authentication | Email and password with Spring Security cookie-based sessions. Defer email verification and password reset. |
-| Household membership | A person without a household may create one or join an existing household by its random, unguessable join ID. Each person belongs to at most one household. The join ID is separate from the database key. Owners can regenerate the join ID and remove members. Members can leave. |
+| Authentication | Register with email and password only, then sign in. Use Spring Security cookie-based sessions, CSRF protection, PBKDF2 password hashing, and a 15-character minimum password. Defer email verification and password reset. |
+| Household membership | A person without a household may create one or join an existing household by its random, unguessable join ID. Each person belongs to at most one household. The join ID is separate from the database key. Owners can regenerate the join ID and remove members. Members can leave. Owners cannot leave in this release. |
 | Roles | Owners and members can manage shared recipes and stock. Household administration is owner-only. |
 | Timezone | Default to the creator's browser timezone and allow the household owner to change it. Evaluate stock expiry using the household's local date. |
 | Stock movements | Record receipts, corrections, discards and cooking deductions as movements. Require a reason for stock corrections and discards. Reconcile each batch's balance to its movements. |
@@ -33,7 +33,6 @@ The proposal and implementation plan define the requirements. The user's attache
 | Area | Resolve before |
 | --- | --- |
 | Deployment target beyond local operation and submission deadline | Release planning, or earlier if it affects a slice |
-| Household owner departure policy | Slice 3 |
 
 Additional ambiguities and conflicting requirements must be raised before implementation depends on them.
 

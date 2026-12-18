@@ -5,7 +5,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('API client', () => {
   it('returns parsed JSON and sends a JSON request body', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response('{"id":1}', { status: 201 }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{"token":"csrf-token","headerName":"X-CSRF-TOKEN"}'))
+      .mockResolvedValueOnce(new Response('{"id":1}', { status: 201 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(apiRequest<{ id: number }>('/api/ingredients', {
@@ -15,6 +17,7 @@ describe('API client', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/ingredients', expect.objectContaining({
       method: 'POST', credentials: 'same-origin', body: '{"name":"Rice"}',
     }));
+    expect(fetchMock.mock.calls[1][1].headers.get('X-CSRF-TOKEN')).toBe('csrf-token');
   });
 
   it('preserves structured errors and request IDs', async () => {
@@ -32,7 +35,9 @@ describe('API client', () => {
   });
 
   it('handles empty successful responses', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('{"token":"csrf-token","headerName":"X-CSRF-TOKEN"}'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 })));
     await expect(apiRequest<void>('/api/ingredients/1', { method: 'DELETE' })).resolves.toBeUndefined();
   });
 });

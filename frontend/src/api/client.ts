@@ -21,15 +21,20 @@ export class ApiError extends Error {
   }
 }
 
-interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
+interface ApiRequestOptions extends RequestInit {
   json?: unknown;
+}
+
+interface CsrfToken {
+  token: string;
+  headerName: string;
 }
 
 export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T | undefined> {
-  const { json, headers: suppliedHeaders, ...requestOptions } = options;
+  const { json, body, headers: suppliedHeaders, ...requestOptions } = options;
   const headers = new Headers(suppliedHeaders);
   headers.set('Accept', 'application/json, application/problem+json');
 
@@ -37,11 +42,18 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
+  const method = (requestOptions.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+    const csrf = await apiRequest<CsrfToken>('/api/auth/csrf', { signal: requestOptions.signal });
+    if (!csrf) throw new Error('Could not prepare a secure request. Please try again.');
+    headers.set(csrf.headerName, csrf.token);
+  }
+
   const response = await fetch(path, {
     ...requestOptions,
     credentials: 'same-origin',
     headers,
-    body: json === undefined ? undefined : JSON.stringify(json),
+    body: json === undefined ? body : JSON.stringify(json),
   });
 
   if (!response.ok) {
@@ -63,4 +75,13 @@ export async function apiRequest<T>(
   }
 
   return await response.json() as T;
+}
+
+export function describeApiError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const fields = error.problem.fieldErrors?.map(field => `${field.field}: ${field.message}`).join('. ');
+    const message = fields || error.message;
+    return error.problem.requestId ? `${message} (Request ID: ${error.problem.requestId})` : message;
+  }
+  return 'Unable to complete the request. Please try again.';
 }
