@@ -24,7 +24,7 @@ The proposal and implementation plan define the requirements. The user's attache
 | Recipe serving changes | When base servings change, require completion or reconfirmation of the macro profile. |
 | Barcode | Provide a Scan navigation item and a page saying barcode scanning is coming soon. |
 | Backend package | Use `com.example.foodbuddy` with layer-based packages including `models`, `controllers`, `repositories`, `services`, `config`, `filters`, and `exceptions`. |
-| UI | React and TypeScript, minimal styling, one accent colour and typeface, 8 px spacing, responsive from 360 px, keyboard access and WCAG AA contrast. Approve design tokens, Pantry and Cooking sketches, and UI libraries before building screens. |
+| UI | React and TypeScript with Vite, React Router, plain CSS, native Fetch, Vitest and React Testing Library. Use system sans-serif, forest green `#25634A`, neutral surfaces and an 8 px spacing scale. Responsive from 360 px with keyboard access and WCAG AA contrast. The Pantry and Cooking sketches and technology choices were approved before Slice 2. |
 | Git | Create a branch per approved slice, use small Conventional Commits with their tests, and report the branch log. Push, merge and history rewrites require user approval. |
 | Slice 1 verification | The user provided OpenJDK 27.0.1.1 for verification. Keep the Maven compilation target at Java 21. |
 
@@ -34,7 +34,6 @@ The proposal and implementation plan define the requirements. The user's attache
 | --- | --- |
 | Deployment target beyond local operation and submission deadline | Release planning, or earlier if it affects a slice |
 | Household owner departure policy | Slice 3 |
-| Frontend libraries and design approval | Slice 2 |
 
 Additional ambiguities and conflicting requirements must be raised before implementation depends on them.
 
