@@ -253,8 +253,18 @@ input, select {
 .catalog-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .catalog-table th, .catalog-table td { text-align: left; padding: var(--space-2) 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--color-border); }
 .catalog-table th { color: var(--color-muted); font-size: .875rem; font-weight: 600; }
-.catalog-table th:last-child, .catalog-table td:last-child { width: 30%; padding-left: var(--space-2); }
+.catalog-table th:not(:first-child), .catalog-table td:not(:first-child) { width: 30%; padding-left: var(--space-2); }
 .catalog-table tbody tr:last-child td { border-bottom: 0; }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); flex-wrap: wrap; }
+.pagination span { color: var(--color-muted); font-size: .875rem; }
+.batch-list { list-style: none; padding: 0; margin: 0; }
+.batch-list li { padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); }
+.batch-list li:last-child { border-bottom: 0; }
+.batch-heading { display: flex; justify-content: space-between; gap: var(--space-2); overflow-wrap: anywhere; }
+.batch-heading strong { min-width: 0; }
+.batch-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: var(--space-1); margin: var(--space-1) 0 0; }
+.batch-details dt { color: var(--color-muted); font-size: .875rem; }
+.batch-details dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 640px) {
   .header-inner {

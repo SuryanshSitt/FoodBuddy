@@ -16,6 +16,7 @@ The proposal and implementation plan define the requirements. The user's attache
 | Timezone | Default to the creator's browser timezone and allow the household owner to change it. Evaluate stock expiry using the household's local date. |
 | Stock movements | Record receipts, corrections, discards and cooking deductions as movements. Require a reason for stock corrections and discards. Reconcile each batch's balance to its movements. |
 | Batch dates | Allow receipt and expiry date edits, recording the actor and reason. |
+| Receipt date validation | Accept any valid calendar dates, including already expired purchases. Expiry determines usable stock, using the household's local date. |
 | Allocation | Use earliest expiry, then batch ID. Undated batches come last. |
 | History | Archive used ingredients, recipes and batches. Preserve referenced history. |
 | Cooking | Preview without changing stock. Confirm atomically, recalculate with current balances, lock ingredients consistently, check recipe revision and handle request retries. |

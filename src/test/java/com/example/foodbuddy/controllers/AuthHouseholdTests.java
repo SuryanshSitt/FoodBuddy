@@ -1,15 +1,21 @@
 package com.example.foodbuddy.controllers;
 
 import com.example.foodbuddy.repositories.ProfileRepository;
+import com.example.foodbuddy.models.StockMovementKind;
+import com.example.foodbuddy.repositories.StockBatchRepository;
+import com.example.foodbuddy.repositories.StockMovementRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.CookieManager;
+import java.math.BigDecimal;
 import java.net.CookiePolicy;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -17,11 +23,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -36,6 +45,15 @@ class AuthHouseholdTests {
 
     @Autowired
     private ProfileRepository profiles;
+
+    @Autowired
+    private StockBatchRepository stockBatches;
+
+    @Autowired
+    private StockMovementRepository stockMovements;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void registrationValidationLoginAndLogoutUseProtectedSessions() throws Exception {
@@ -187,6 +205,111 @@ class AuthHouseholdTests {
         } catch (Exception exception) {
             throw new IllegalStateException(exception);
         }
+    }
+
+    @Test
+    void groceryReceiptsKeepSeparateBatchesAndRejectInvalidOrForeignStock() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
+            assertThat(owner.get("/api/stock").statusCode()).isEqualTo(401);
+            owner.registerAndLogin(email("stock-owner"));
+            member.registerAndLogin(email("stock-member"));
+            outsider.registerAndLogin(email("stock-outsider"));
+            assertThat(owner.get("/api/stock").statusCode()).isEqualTo(403);
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Pantry home", "timezone", "UTC")));
+            assertThat(member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText())).statusCode()).isEqualTo(200);
+            assertThat(outsider.json("POST", "/api/households", Map.of("name", "Other pantry", "timezone", "UTC")).statusCode()).isEqualTo(201);
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long eggs = body(owner.json("POST", "/api/ingredients", Map.of("name", "Eggs", "unit", "PIECE"))).get("id").asLong();
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+            CompletableFuture<Long> first = CompletableFuture.supplyAsync(() -> receiveBatch(owner, rice, "150", today, today.plusDays(2)));
+            CompletableFuture<Long> second = CompletableFuture.supplyAsync(() -> receiveBatch(member, rice, "500", today, today.plusDays(10)));
+            long firstId = first.join();
+            long secondId = second.join();
+            assertThat(firstId).isNotEqualTo(secondId);
+            JsonNode stock = body(owner.get("/api/stock"));
+            assertThat(stock.get("items").size()).isEqualTo(2);
+            JsonNode riceSummary = stock.get("items").get(1);
+            assertThat(riceSummary.get("ingredientName").asText()).isEqualTo("Rice");
+            assertThat(riceSummary.get("totalQty").asText()).isEqualTo("650");
+            assertThat(riceSummary.get("usableQty").asText()).isEqualTo("650");
+            assertThat(stock.get("items").get(0).get("usableQty").asText()).isEqualTo("0");
+            assertThat(body(owner.get("/api/stock?page=0&size=1")).get("totalPages").asInt()).isEqualTo(2);
+            assertThat(body(member.get("/api/stock/batches?page=0&size=1")).get("totalElements").asInt()).isEqualTo(2);
+            assertThat(owner.get("/api/stock?page=-1").statusCode()).isEqualTo(400);
+            assertThat(outsider.get("/api/stock/batches/" + firstId).statusCode()).isEqualTo(404);
+            assertThat(body(outsider.get("/api/stock/batches")).get("items").size()).isZero();
+            assertThat(outsider.json("POST", "/api/stock/batches", receipt(rice, "1", today, null)).statusCode()).isEqualTo(404);
+
+            for (String invalid : java.util.List.of("-100", "0", "0.0001", "10000000000000")) {
+                assertThat(owner.json("POST", "/api/stock/batches", receipt(rice, invalid, today, null)).statusCode()).isEqualTo(400);
+            }
+            assertThat(owner.json("POST", "/api/stock/batches", receipt(eggs, "1.5", today, null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/stock/batches", Map.of("ingredientId", rice, "quantity", "10")).statusCode()).isEqualTo(400);
+            assertThat(body(owner.get("/api/stock/batches")).get("totalElements").asInt()).isEqualTo(2);
+            assertThatThrownBy(() -> jdbc.update("update stock_batches set remaining_qty = ? where id = ?", new BigDecimal("-1"), firstId))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            reconcileReceipt(firstId, "150", body(owner.get("/api/auth/me")).get("id").asLong());
+            reconcileReceipt(secondId, "500", body(member.get("/api/auth/me")).get("id").asLong());
+            long eggsBatch = receiveBatch(owner, eggs, "2", today, null);
+            reconcileReceipt(eggsBatch, "2", body(owner.get("/api/auth/me")).get("id").asLong());
+        }
+    }
+
+    @Test
+    void pantryExcludesExpiredStockAndIncludesExpiryTodayAndUndatedStock() throws Exception {
+        try (Client owner = new Client()) {
+            owner.registerAndLogin(email("expiry-owner"));
+            assertThat(owner.json("POST", "/api/households", Map.of("name", "Expiry pantry", "timezone", "UTC")).statusCode()).isEqualTo(201);
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            long expired = receiveBatch(owner, rice, "150", today, today.minusDays(1));
+            long fresh = receiveBatch(owner, rice, "500", today, today.plusDays(7));
+            long undated = receiveBatch(owner, rice, "50", today, null);
+            JsonNode summary = body(owner.get("/api/stock")).get("items").get(0);
+            assertThat(summary.get("totalQty").asText()).isEqualTo("700");
+            assertThat(summary.get("usableQty").asText()).isEqualTo("550");
+            assertThat(body(owner.get("/api/stock/batches/" + expired)).get("expired").asBoolean()).isTrue();
+            assertThat(body(owner.get("/api/stock/batches/" + undated)).get("expiresOn").isNull()).isTrue();
+            long expiresToday = receiveBatch(owner, rice, "0.125", today, today);
+            JsonNode todaySummary = body(owner.get("/api/stock")).get("items").get(0);
+            assertThat(todaySummary.get("usableQty").asText()).isEqualTo("550.125");
+            assertThat(body(owner.get("/api/stock/batches/" + expiresToday)).get("expired").asBoolean()).isFalse();
+            long actor = body(owner.get("/api/auth/me")).get("id").asLong();
+            reconcileReceipt(expired, "150", actor);
+            reconcileReceipt(fresh, "500", actor);
+            reconcileReceipt(undated, "50", actor);
+            reconcileReceipt(expiresToday, "0.125", actor);
+        }
+    }
+
+    private Map<String, Object> receipt(long ingredientId, String quantity, LocalDate received, LocalDate expiry) {
+        Map<String, Object> request = new java.util.HashMap<>();
+        request.put("ingredientId", ingredientId);
+        request.put("quantity", quantity);
+        request.put("receivedOn", received.toString());
+        if (expiry != null) request.put("expiresOn", expiry.toString());
+        return request;
+    }
+
+    private long receiveBatch(Client client, long ingredientId, String quantity, LocalDate received, LocalDate expiry) {
+        try {
+            HttpResponse<String> response = client.json("POST", "/api/stock/batches", receipt(ingredientId, quantity, received, expiry));
+            assertThat(response.statusCode()).isEqualTo(201);
+            return body(response).get("id").asLong();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private void reconcileReceipt(long batchId, String quantity, long actorId) {
+        var movementList = stockMovements.findAllByBatch_Id(batchId);
+        assertThat(movementList).hasSize(1);
+        assertThat(movementList.getFirst().getKind()).isEqualTo(StockMovementKind.RECEIPT);
+        assertThat(movementList.getFirst().getActor().getId()).isEqualTo(actorId);
+        BigDecimal sum = movementList.stream().map(movement -> movement.getDeltaQty()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(sum).isEqualByComparingTo(quantity);
+        assertThat(stockBatches.findById(batchId).orElseThrow().getRemainingQty()).isEqualByComparingTo(sum);
     }
 
     private int createFor(Client client) {

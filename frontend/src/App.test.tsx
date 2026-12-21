@@ -16,7 +16,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('application shell', () => {
   it('provides navigation and opens Scan from the default Pantry page', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((path: string) => Promise.resolve(
-      jsonResponse(path === '/api/ingredients' ? [] : signedInAccount),
+      jsonResponse(path.startsWith('/api/stock') ? { items: [], page: 0, totalPages: 0, totalElements: 0, businessDate: '2026-12-21' } : signedInAccount),
     )));
     render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
 

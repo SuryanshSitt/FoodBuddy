@@ -1,25 +1,30 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PantryPage } from './PantryPage';
+import type { StockBatch, StockSummary } from '../api/stock';
 
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function page<T>(items: T[]) {
+  return { items, page: 0, totalPages: items.length ? 1 : 0, totalElements: items.length, businessDate: '2026-12-21' };
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ingredient catalog', () => {
   it('registers rice and displays its base unit', async () => {
-    const catalog: Array<{ id: number; name: string; unit: string }> = [];
+    const catalog: StockSummary[] = [];
     const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/csrf') return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
       if (options.method === 'POST') {
         const request = JSON.parse(options.body as string);
         const created = { id: 1, ...request };
-        catalog.push(created);
+        catalog.push({ ingredientId: created.id, ingredientName: created.name, unit: created.unit, totalQty: '0', usableQty: '0' });
         return json(created, 201);
       }
-      return json(catalog);
+      return json(page(path.startsWith('/api/stock/batches') ? [] : catalog));
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<PantryPage />);
@@ -31,14 +36,14 @@ describe('ingredient catalog', () => {
 
     expect(await screen.findByText('Rice registered.')).toBeInTheDocument();
     expect(await screen.findByRole('cell', { name: 'Rice' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'g' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: '0 g' })).toHaveLength(2);
   });
 
   it('preserves the submitted form after a duplicate ingredient error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/csrf') return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
       if (options.method === 'POST') return json({ detail: 'Ingredient already exists.', requestId: 'request-123' }, 409);
-      return json([{ id: 1, name: 'Eggs', unit: 'PIECE' }]);
+      return json(page(path.startsWith('/api/stock/batches') ? [] : [{ ingredientId: 1, ingredientName: 'Eggs', unit: 'PIECE', usableQty: '0', totalQty: '0' }]));
     }));
     render(<PantryPage />);
 
@@ -54,14 +59,67 @@ describe('ingredient catalog', () => {
   });
 
   it('offers a retry when loading the catalog fails', async () => {
-    vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(json({ detail: 'Could not load ingredients.' }, 500))
-      .mockResolvedValueOnce(json([{ id: 2, name: 'Milk', unit: 'MILLILITRE' }])));
+    let failed = false;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/stock/batches')) return json(page([]));
+      if (!failed) { failed = true; return json({ detail: 'Could not load ingredients.' }, 500); }
+      return json(page([{ ingredientId: 2, ingredientName: 'Milk', unit: 'MILLILITRE', usableQty: '0', totalQty: '0' }]));
+    }));
     render(<PantryPage />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load ingredients.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('cell', { name: 'Milk' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'ml' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: '0 ml' })).toHaveLength(2);
+  });
+
+  it('receives a grocery batch and refreshes its usable and total quantities', async () => {
+    const batches: StockBatch[] = [];
+    const summary: StockSummary = { ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', totalQty: '0', usableQty: '0' };
+    const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/csrf') return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/ingredients') return json([{ id: 1, name: 'Rice', unit: 'GRAM' }]);
+      if (path === '/api/stock/batches' && options.method === 'POST') {
+        const request = JSON.parse(options.body as string);
+        const batch: StockBatch = { id: 1, ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', remainingQty: request.quantity,
+          receivedOn: request.receivedOn, expiresOn: request.expiresOn, expired: false };
+        batches.push(batch);
+        summary.totalQty = request.quantity;
+        summary.usableQty = request.quantity;
+        return json(batch, 201);
+      }
+      if (path.startsWith('/api/stock/batches')) return json(page(batches));
+      return json(page([summary]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PantryPage />);
+
+    expect(await screen.findByRole('cell', { name: 'Rice' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add groceries' }));
+    fireEvent.change(await screen.findByLabelText('Quantity (g)'), { target: { value: '150' } });
+    expect(screen.getByLabelText('Received date')).toHaveValue('2026-12-21');
+    fireEvent.click(screen.getByRole('button', { name: 'Save receipt' }));
+
+    expect(await screen.findByText('Rice: 150 g received.')).toBeInTheDocument();
+    expect(await screen.findAllByRole('cell', { name: '150 g' })).toHaveLength(2);
+    expect(await screen.findByText('Undated')).toBeInTheDocument();
+    expect(screen.getByText('Usable', { selector: 'dd' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/stock/batches', expect.objectContaining({ method: 'POST',
+      body: JSON.stringify({ ingredientId: 1, quantity: '150', receivedOn: '2026-12-21', expiresOn: null }) }));
+  });
+
+  it('shows separate expired and undated batches and the usable total', async () => {
+    const batch = (id: number, remainingQty: string, expiresOn: string | null, expired: boolean): StockBatch => ({
+      id, ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', remainingQty, receivedOn: '2026-12-20', expiresOn, expired,
+    });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string) => path.startsWith('/api/stock/batches')
+      ? json(page([batch(1, '150', '2026-12-20', true), batch(2, '500', '2026-12-28', false), batch(3, '50', null, false)]))
+      : json(page([{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', usableQty: '550', totalQty: '700' }]))));
+    render(<PantryPage />);
+
+    expect(await screen.findByRole('cell', { name: '550 g' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '700 g' })).toBeInTheDocument();
+    expect(screen.getByText('Expired')).toBeInTheDocument();
+    expect(screen.getByText('Undated')).toBeInTheDocument();
   });
 });
