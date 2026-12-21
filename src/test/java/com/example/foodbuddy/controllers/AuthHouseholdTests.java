@@ -119,6 +119,76 @@ class AuthHouseholdTests {
         }
     }
 
+    @Test
+    void ingredientsAreValidatedUniqueAndScopedToTheCurrentHousehold() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
+            assertThat(owner.get("/api/ingredients").statusCode()).isEqualTo(401);
+            owner.registerAndLogin(email("catalog-owner"));
+            member.registerAndLogin(email("catalog-member"));
+            outsider.registerAndLogin(email("catalog-outsider"));
+            assertThat(owner.get("/api/ingredients").statusCode()).isEqualTo(403);
+            assertThat(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM")).statusCode())
+                    .isEqualTo(403);
+
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Catalog home", "timezone", "UTC")));
+            assertThat(member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText())).statusCode())
+                    .isEqualTo(200);
+            assertThat(outsider.json("POST", "/api/households", Map.of("name", "Other home", "timezone", "UTC")).statusCode())
+                    .isEqualTo(201);
+            assertThat(body(owner.get("/api/ingredients")).size()).isZero();
+
+            HttpResponse<String> created = owner.json("POST", "/api/ingredients", Map.of("name", "  Rice  ", "unit", "GRAM"));
+            assertThat(created.statusCode()).isEqualTo(201);
+            JsonNode rice = body(created);
+            long ingredientId = rice.get("id").asLong();
+            assertThat(rice.get("name").asText()).isEqualTo("Rice");
+            assertThat(rice.get("unit").asText()).isEqualTo("GRAM");
+            assertThat(body(member.get("/api/ingredients/" + ingredientId)).get("name").asText()).isEqualTo("Rice");
+            assertThat(body(member.get("/api/ingredients")).size()).isEqualTo(1);
+            assertThat(outsider.get("/api/ingredients/" + ingredientId).statusCode()).isEqualTo(404);
+            assertThat(body(outsider.get("/api/ingredients")).size()).isZero();
+
+            assertThat(member.json("POST", "/api/ingredients", Map.of("name", "rICE", "unit", "PIECE")).statusCode()).isEqualTo(409);
+            assertThat(member.json("POST", "/api/ingredients", Map.of("name", "   ", "unit", "GRAM")).statusCode()).isEqualTo(400);
+            assertThat(member.json("POST", "/api/ingredients", Map.of("name", "Eggs")).statusCode()).isEqualTo(400);
+            assertThat(member.json("POST", "/api/ingredients", Map.of("name", "Eggs", "unit", "INVALID")).statusCode()).isEqualTo(400);
+            assertThat(member.json("POST", "/api/ingredients", Map.of("name", "Eggs", "unit", "PIECE")).statusCode()).isEqualTo(201);
+            assertThat(member.json("POST", "/api/ingredients", Map.of("name", "Milk", "unit", "MILLILITRE")).statusCode()).isEqualTo(201);
+            JsonNode catalog = body(owner.get("/api/ingredients"));
+            assertThat(catalog.size()).isEqualTo(3);
+            assertThat(catalog.get(0).get("name").asText()).isEqualTo("Eggs");
+            assertThat(outsider.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM")).statusCode()).isEqualTo(201);
+
+            assertThat(member.json("DELETE", "/api/households/" + household.get("id").asLong() + "/membership", null).statusCode())
+                    .isEqualTo(204);
+            assertThat(member.get("/api/ingredients").statusCode()).isEqualTo(403);
+            assertThat(member.get("/api/ingredients/" + ingredientId).statusCode()).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void concurrentIngredientRegistrationsKeepOneCatalogEntry() throws Exception {
+        try (Client owner = new Client(); Client member = new Client()) {
+            owner.registerAndLogin(email("ingredient-owner"));
+            member.registerAndLogin(email("ingredient-member"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Concurrent catalog", "timezone", "UTC")));
+            assertThat(member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText())).statusCode())
+                    .isEqualTo(200);
+            CompletableFuture<Integer> first = CompletableFuture.supplyAsync(() -> registerRice(owner));
+            CompletableFuture<Integer> second = CompletableFuture.supplyAsync(() -> registerRice(member));
+            assertThat(java.util.List.of(first.join(), second.join())).containsExactlyInAnyOrder(201, 409);
+            assertThat(body(owner.get("/api/ingredients")).size()).isEqualTo(1);
+        }
+    }
+
+    private int registerRice(Client client) {
+        try {
+            return client.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM")).statusCode();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
     private int createFor(Client client) {
         try {
             return client.json("POST", "/api/households", Map.of("name", "Concurrent home", "timezone", "UTC")).statusCode();

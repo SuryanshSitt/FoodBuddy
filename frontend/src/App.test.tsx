@@ -15,7 +15,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('application shell', () => {
   it('provides navigation and opens Scan from the default Pantry page', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(signedInAccount))));
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((path: string) => Promise.resolve(
+      jsonResponse(path === '/api/ingredients' ? [] : signedInAccount),
+    )));
     render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Pantry' })).toBeInTheDocument();

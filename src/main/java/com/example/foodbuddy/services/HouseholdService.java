@@ -102,6 +102,21 @@ public class HouseholdService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in again."));
     }
 
+    HouseholdMember currentMembership(String email) {
+        Profile profile = profiles.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in again."));
+        return requireCurrentMembership(profile);
+    }
+
+    HouseholdMember lockCurrentMembership(String email) {
+        return requireCurrentMembership(lockProfile(email));
+    }
+
+    private HouseholdMember requireCurrentMembership(Profile profile) {
+        return members.findByProfile_Id(profile.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Join or create a household first."));
+    }
+
     private void requireNoHousehold(Profile profile) {
         if (members.findByProfile_Id(profile.getId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already belong to a household.");

@@ -6,6 +6,7 @@ import { AuthGate, HouseholdGate } from './components/AuthGate';
 import { AuthProvider } from './components/AuthProvider';
 import { SignInPage } from './pages/SignInPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { PantryPage } from './pages/PantryPage';
 
 export function App() {
   return (
@@ -16,7 +17,7 @@ export function App() {
           <Route element={<AppShell />}>
             <Route index element={<Navigate to="/pantry" replace />} />
             <Route element={<HouseholdGate />}>
-              <Route path="pantry" element={<ComingSoonPage title="Pantry" />} />
+              <Route path="pantry" element={<PantryPage />} />
               <Route path="recipes" element={<ComingSoonPage title="Recipes" />} />
               <Route path="diary" element={<ComingSoonPage title="Diary" />} />
             </Route>

@@ -171,7 +171,7 @@ h1 {
   font-weight: 600;
 }
 
-input {
+input, select {
   width: 100%;
   min-height: 48px;
   padding: var(--space-1) var(--space-2);
@@ -244,6 +244,17 @@ input {
 .member-identity { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .member-identity small { color: var(--color-muted); }
 .account-email { margin: 0; overflow-wrap: anywhere; color: var(--color-muted); }
+
+.pantry-page { display: grid; gap: var(--space-3); }
+.page-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.form-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.form-actions .text-button { margin: 0; }
+.catalog-panel { padding-bottom: var(--space-2); }
+.catalog-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.catalog-table th, .catalog-table td { text-align: left; padding: var(--space-2) 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--color-border); }
+.catalog-table th { color: var(--color-muted); font-size: .875rem; font-weight: 600; }
+.catalog-table th:last-child, .catalog-table td:last-child { width: 30%; padding-left: var(--space-2); }
+.catalog-table tbody tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 640px) {
   .header-inner {

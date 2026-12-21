@@ -25,6 +25,7 @@ public class SecurityConfiguration {
                                 "/actuator/health/liveness", "/actuator/health/readiness", "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers("/api/auth/me", "/api/auth/logout", "/api/households", "/api/households/**").authenticated()
+                        .requestMatchers("/api/ingredients", "/api/ingredients/**").authenticated()
                         .anyRequest().denyAll())
                 .requestCache(cache -> cache.disable())
                 .formLogin(form -> form
