@@ -16,7 +16,7 @@ class FileDatabaseTests {
     @Test
     void dataPersistsWhenDatabaseIsReopened() throws SQLException {
         String url = "jdbc:h2:file:" + temporaryDirectory.resolve("foodbuddy").toAbsolutePath()
-                + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_ON_EXIT=FALSE";
+                + ";DATABASE_TO_LOWER=TRUE;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0";
 
         try (var connection = DriverManager.getConnection(url, "sa", "");
              var statement = connection.createStatement()) {
