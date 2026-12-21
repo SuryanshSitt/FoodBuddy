@@ -4,19 +4,7 @@ import { ingredientUnitLabels, type Ingredient, type IngredientUnit } from '../a
 import { movementLabels, type StockBatch, type StockMovement, type StockPage, type StockSummary } from '../api/stock';
 import { ReceiptForm } from '../components/ReceiptForm';
 import { BatchEditForm } from '../components/BatchEditForm';
-
-function Pagination({ page, totalPages, onPageChange, label, disabled }: {
-  page: number; totalPages: number; onPageChange: (page: number) => void; label: string; disabled?: boolean;
-}) {
-  if (totalPages <= 1) return null;
-  return (
-    <nav className="pagination" aria-label={label}>
-      <button className="button secondary-button" disabled={disabled || page === 0} onClick={() => onPageChange(page - 1)}>Previous</button>
-      <span>Page {page + 1} of {totalPages}</span>
-      <button className="button secondary-button" disabled={disabled || page + 1 >= totalPages} onClick={() => onPageChange(page + 1)}>Next</button>
-    </nav>
-  );
-}
+import { Pagination } from '../components/Pagination';
 
 export function PantryPage() {
   const [stock, setStock] = useState<StockPage<StockSummary> | null>(null);

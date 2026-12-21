@@ -24,6 +24,7 @@ The proposal and implementation plan define the requirements. The user's attache
 | Diary snapshot | Store recipe ID, dish name, original base servings, portion quantity and per-serving macro values. Historical entries retain their snapshot when a recipe changes. |
 | Incomplete nutrition | An incomplete macro profile blocks portion logging. An explicit zero is valid. This corrects the conflicting wording in the plan. |
 | Recipe serving changes | When base servings change, require completion or reconfirmation of the macro profile. |
+| Recipe population | Build the local recipe catalog and editor in Slice 7. Add Gemini-assisted recipe drafts in a separately approved follow-up before Slice 8. Users review and save generated ingredient quantities, servings and instructions locally. The Gemini integration is deferred until Slice 7 is complete. |
 | Barcode | Provide a Scan navigation item and a page saying barcode scanning is coming soon. |
 | Backend package | Use `com.example.foodbuddy` with layer-based packages including `models`, `controllers`, `repositories`, `services`, `config`, `filters`, and `exceptions`. |
 | UI | React and TypeScript with Vite, React Router, plain CSS, native Fetch, Vitest and React Testing Library. Use system sans-serif, forest green `#25634A`, neutral surfaces and an 8 px spacing scale. Responsive from 360 px with keyboard access and WCAG AA contrast. The Pantry and Cooking sketches and technology choices were approved before Slice 2. |

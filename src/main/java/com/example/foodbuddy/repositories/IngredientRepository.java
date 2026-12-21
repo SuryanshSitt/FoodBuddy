@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Collection;
 import java.util.Optional;
 
 public interface IngredientRepository extends JpaRepository<Ingredient, Long> {
@@ -18,6 +19,8 @@ public interface IngredientRepository extends JpaRepository<Ingredient, Long> {
     Page<Ingredient> findAllByHousehold_IdOrderByNormalizedNameAsc(Long householdId, Pageable pageable);
 
     Optional<Ingredient> findByIdAndHousehold_Id(Long id, Long householdId);
+
+    List<Ingredient> findAllByHousehold_IdAndIdIn(Long householdId, Collection<Long> ids);
 
     boolean existsByHousehold_IdAndNormalizedName(Long householdId, String normalizedName);
 

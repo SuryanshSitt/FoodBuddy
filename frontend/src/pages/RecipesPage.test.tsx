@@ -1,0 +1,104 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RecipeDetails } from '../api/recipes';
+import { RecipeEditor } from '../components/RecipeEditor';
+import { NewRecipePage, RecipeDetailPage } from './RecipeDetailPage';
+import { RecipesPage } from './RecipesPage';
+
+const ingredients = [{ id: 1, name: 'Rice', unit: 'GRAM' }, { id: 2, name: 'Peas', unit: 'GRAM' }];
+
+function json(value: unknown, status = 200) {
+  return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('recipe management', () => {
+  it('creates, edits, views and archives a two-serving recipe', async () => {
+    let recipe: RecipeDetails | null = null;
+    const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/csrf') return json({ token: 'test-token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/ingredients') return json(ingredients);
+      if (path === '/api/recipes' && options.method === 'POST' || path === '/api/recipes/1' && options.method === 'PUT') {
+        const request = JSON.parse(options.body as string);
+        recipe = { id: 1, title: request.title, baseServings: Number(request.baseServings), instructions: request.instructions,
+          revision: recipe ? recipe.revision + 1 : 1, archived: false,
+          ingredients: request.ingredients.map((line: { ingredientId: number; quantity: string }) => ({
+            ingredientId: line.ingredientId, ingredientName: ingredients.find(value => value.id === line.ingredientId)?.name,
+            quantity: line.quantity, unit: 'GRAM',
+          })) };
+        return json(recipe, options.method === 'POST' ? 201 : 200);
+      }
+      if (path === '/api/recipes/1/archive') {
+        recipe = { ...recipe!, revision: recipe!.revision + 1, archived: true };
+        return json(recipe);
+      }
+      if (path === '/api/recipes/1') return json(recipe);
+      const items = recipe && (!recipe.archived || path.includes('includeArchived=true')) ? [recipe] : [];
+      return json({ items, page: 0, totalPages: items.length ? 1 : 0, totalElements: items.length });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<MemoryRouter initialEntries={['/recipes']}><Routes>
+      <Route path="/recipes" element={<RecipesPage />} />
+      <Route path="/recipes/new" element={<NewRecipePage />} />
+      <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+    </Routes></MemoryRouter>);
+
+    expect(await screen.findByText('No recipes yet. Create a recipe to get started.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'New recipe' }));
+    fireEvent.change(await screen.findByLabelText('Recipe title'), { target: { value: 'Rice and peas' } });
+    fireEvent.change(screen.getByLabelText('Ingredient 1'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Quantity 1 (g)'), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add another ingredient' }));
+    fireEvent.change(screen.getByLabelText('Ingredient 2'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Quantity 2 (g)'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Instructions (optional)'), { target: { value: 'Cook together.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+
+    expect(await screen.findByRole('heading', { name: 'Rice and peas' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Base servings: 2' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '200 g' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '100 g' })).toBeInTheDocument();
+    expect(screen.getByText('Cook together.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit recipe' }));
+    fireEvent.change(await screen.findByLabelText('Recipe title'), { target: { value: 'Rice and peas for three' } });
+    fireEvent.change(screen.getByLabelText('Base servings'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Quantity 1 (g)'), { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('heading', { name: 'Rice and peas for three' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Base servings: 3' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '300 g' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/recipes/1', expect.objectContaining({ method: 'PUT', body: expect.stringContaining('"expectedRevision":1') }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive recipe' }));
+    expect(await screen.findByText('Recipe archived.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit recipe' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Back to recipes' }));
+    expect(await screen.findByText('No recipes yet. Create a recipe to get started.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Include archived recipes'));
+    expect(await screen.findByRole('link', { name: 'Rice and peas for three' })).toBeInTheDocument();
+    expect(screen.getByText('3 servings · Archived')).toBeInTheDocument();
+  });
+
+  it('preserves a recipe draft after a validation error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string) => {
+      if (path === '/api/ingredients') return json(ingredients);
+      if (path === '/api/auth/csrf') return json({ token: 'test-token', headerName: 'X-CSRF-TOKEN' });
+      return json({ detail: 'Invalid ingredient quantity.', requestId: 'recipe-request' }, 400);
+    }));
+    render(<MemoryRouter><RecipeEditor onSaved={vi.fn()} onCancel={vi.fn()} /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Recipe title'), { target: { value: 'Rice' } });
+    fireEvent.change(screen.getByLabelText('Ingredient 1'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Quantity 1 (g)'), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid ingredient quantity. (Request ID: recipe-request)');
+    expect(screen.getByLabelText('Recipe title')).toHaveValue('Rice');
+    expect(screen.getByLabelText('Quantity 1 (g)')).toHaveValue(200);
+  });
+});

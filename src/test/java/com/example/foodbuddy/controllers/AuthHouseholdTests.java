@@ -385,6 +385,108 @@ class AuthHouseholdTests {
         assertThat(stockBatches.findById(batch).orElseThrow().getRemainingQty()).isEqualByComparingTo(sum);
     }
 
+    @Test
+    void createsViewsEditsAndArchivesHouseholdRecipesWithoutChangingStock() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
+            assertThat(owner.get("/api/recipes").statusCode()).isEqualTo(401);
+            owner.registerAndLogin(email("recipe-owner"));
+            member.registerAndLogin(email("recipe-member"));
+            outsider.registerAndLogin(email("recipe-outsider"));
+            assertThat(owner.get("/api/recipes").statusCode()).isEqualTo(403);
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Recipe home", "timezone", "UTC")));
+            assertThat(member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText())).statusCode()).isEqualTo(200);
+            assertThat(outsider.json("POST", "/api/households", Map.of("name", "Other recipes", "timezone", "UTC")).statusCode()).isEqualTo(201);
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long peas = body(owner.json("POST", "/api/ingredients", Map.of("name", "Peas", "unit", "GRAM"))).get("id").asLong();
+            long eggs = body(owner.json("POST", "/api/ingredients", Map.of("name", "Eggs", "unit", "PIECE"))).get("id").asLong();
+            long foreign = body(outsider.json("POST", "/api/ingredients", Map.of("name", "Other ingredient", "unit", "GRAM"))).get("id").asLong();
+            long batch = receiveBatch(owner, rice, "650", LocalDate.now(ZoneOffset.UTC), null);
+            var lines = java.util.List.of(recipeLine(rice, "200"), recipeLine(peas, "100"));
+
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("  ", "2", lines, null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "0", lines, null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "1.5", lines, null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "2", java.util.List.of(), null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "2", java.util.List.of(recipeLine(rice, "0")), null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "2", java.util.List.of(recipeLine(rice, "0.0001")), null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "2", java.util.List.of(recipeLine(eggs, "1.5")), null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "2", java.util.List.of(recipeLine(rice, "10"), recipeLine(rice, "20")), null)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/recipes", recipeRequest("Invalid", "2", java.util.List.of(recipeLine(foreign, "10")), null)).statusCode()).isEqualTo(404);
+            assertThat(body(owner.get("/api/recipes")).get("totalElements").asLong()).isZero();
+
+            HttpResponse<String> created = owner.json("POST", "/api/recipes", recipeRequest("Rice and peas", "2", lines, null));
+            assertThat(created.statusCode()).isEqualTo(201);
+            JsonNode recipe = body(created);
+            long id = recipe.get("id").asLong();
+            String base = "/api/recipes/" + id;
+            assertThat(recipe.get("baseServings").asInt()).isEqualTo(2);
+            assertThat(recipe.get("revision").asLong()).isEqualTo(1);
+            assertThat(recipe.get("ingredients").get(0).get("ingredientId").asLong()).isEqualTo(rice);
+            assertThat(recipe.get("ingredients").get(0).get("quantity").asText()).isEqualTo("200");
+            assertThat(recipe.get("ingredients").get(1).get("quantity").asText()).isEqualTo("100");
+            assertThat(body(member.get(base)).get("title").asText()).isEqualTo("Rice and peas");
+            assertThat(outsider.get(base).statusCode()).isEqualTo(404);
+            assertThat(body(outsider.get("/api/recipes")).get("totalElements").asLong()).isZero();
+            assertThat(outsider.json("PUT", base, recipeRequest("Foreign edit", "3", lines, 1L)).statusCode()).isEqualTo(404);
+
+            var revisedLines = java.util.List.of(recipeLine(rice, "300"), recipeLine(peas, "150"));
+            HttpResponse<String> updated = member.json("PUT", base, recipeRequest("Rice and peas for three", "3", revisedLines, 1L));
+            assertThat(updated.statusCode()).isEqualTo(200);
+            JsonNode persisted = body(owner.get(base));
+            assertThat(persisted.get("revision").asLong()).isEqualTo(2);
+            assertThat(persisted.get("ingredients").size()).isEqualTo(2);
+            assertThat(persisted.get("ingredients").get(0).get("quantity").asText()).isEqualTo("300");
+            assertThat(owner.json("PUT", base, recipeRequest("Stale edit", "2", lines, 1L)).statusCode()).isEqualTo(409);
+            assertThat(outsider.json("POST", base + "/archive", Map.of("expectedRevision", 2)).statusCode()).isEqualTo(404);
+            assertThat(owner.json("POST", base + "/archive", Map.of("expectedRevision", 1)).statusCode()).isEqualTo(409);
+            assertThat(body(owner.json("POST", base + "/archive", Map.of("expectedRevision", 2))).get("archived").asBoolean()).isTrue();
+            assertThat(body(owner.get("/api/recipes")).get("totalElements").asLong()).isZero();
+            assertThat(body(owner.get("/api/recipes?includeArchived=true")).get("items").get(0).get("archived").asBoolean()).isTrue();
+            assertThat(body(member.get(base)).get("ingredients").size()).isEqualTo(2);
+            assertThat(member.json("PUT", base, recipeRequest("Archived edit", "2", lines, 3L)).statusCode()).isEqualTo(409);
+            verifyBalance(batch, "650", 1);
+        }
+    }
+
+    @Test
+    void concurrentRecipeEditsAllowOnlyTheCurrentRevisionToChange() throws Exception {
+        try (Client owner = new Client(); Client member = new Client()) {
+            owner.registerAndLogin(email("revision-owner"));
+            member.registerAndLogin(email("revision-member"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Revision home", "timezone", "UTC")));
+            assertThat(member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText())).statusCode()).isEqualTo(200);
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            var lines = java.util.List.of(recipeLine(rice, "200"));
+            long id = body(owner.json("POST", "/api/recipes", recipeRequest("Rice", "2", lines, null))).get("id").asLong();
+            CompletableFuture<Integer> first = CompletableFuture.supplyAsync(() -> updateRecipe(owner, id, "First edit", lines));
+            CompletableFuture<Integer> second = CompletableFuture.supplyAsync(() -> updateRecipe(member, id, "Second edit", lines));
+            assertThat(java.util.List.of(first.join(), second.join())).containsExactlyInAnyOrder(200, 409);
+            assertThat(body(owner.get("/api/recipes/" + id)).get("revision").asLong()).isEqualTo(2);
+        }
+    }
+
+    private int updateRecipe(Client client, long id, String title, java.util.List<Map<String, Object>> lines) {
+        try {
+            return client.json("PUT", "/api/recipes/" + id, recipeRequest(title, "2", lines, 1L)).statusCode();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private Map<String, Object> recipeLine(long ingredient, String quantity) {
+        return Map.of("ingredientId", ingredient, "quantity", quantity);
+    }
+
+    private Map<String, Object> recipeRequest(String title, String servings, java.util.List<Map<String, Object>> lines, Long revision) {
+        Map<String, Object> request = new java.util.HashMap<>();
+        request.put("title", title);
+        request.put("baseServings", servings);
+        request.put("instructions", "Cook the rice and peas.");
+        request.put("ingredients", lines);
+        if (revision != null) request.put("expectedRevision", revision);
+        return request;
+    }
+
     private Map<String, Object> receipt(long ingredientId, String quantity, LocalDate received, LocalDate expiry) {
         Map<String, Object> request = new java.util.HashMap<>();
         request.put("ingredientId", ingredientId);

@@ -7,6 +7,8 @@ import { AuthProvider } from './components/AuthProvider';
 import { SignInPage } from './pages/SignInPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PantryPage } from './pages/PantryPage';
+import { RecipesPage } from './pages/RecipesPage';
+import { NewRecipePage, RecipeDetailPage } from './pages/RecipeDetailPage';
 
 export function App() {
   return (
@@ -18,7 +20,9 @@ export function App() {
             <Route index element={<Navigate to="/pantry" replace />} />
             <Route element={<HouseholdGate />}>
               <Route path="pantry" element={<PantryPage />} />
-              <Route path="recipes" element={<ComingSoonPage title="Recipes" />} />
+              <Route path="recipes" element={<RecipesPage />} />
+              <Route path="recipes/new" element={<NewRecipePage />} />
+              <Route path="recipes/:id" element={<RecipeDetailPage />} />
               <Route path="diary" element={<ComingSoonPage title="Diary" />} />
             </Route>
             <Route path="scan" element={<ScanPage />} />

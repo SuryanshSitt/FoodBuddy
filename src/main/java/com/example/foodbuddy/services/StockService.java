@@ -109,7 +109,7 @@ public class StockService {
     }
 
     private void requireWholePieces(Ingredient ingredient, BigDecimal quantity) {
-        if (ingredient.getUnit() == IngredientUnit.PIECE && quantity.stripTrailingZeros().scale() > 0) {
+        if (ingredient.getUnit().isFractionalPiece(quantity)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a whole number of pieces.");
         }
     }
