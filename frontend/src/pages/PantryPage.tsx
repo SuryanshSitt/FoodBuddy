@@ -1,18 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest, describeApiError } from '../api/client';
 import { ingredientUnitLabels, type Ingredient, type IngredientUnit } from '../api/ingredients';
-import type { StockBatch, StockPage, StockSummary } from '../api/stock';
+import { movementLabels, type StockBatch, type StockMovement, type StockPage, type StockSummary } from '../api/stock';
 import { ReceiptForm } from '../components/ReceiptForm';
+import { BatchEditForm } from '../components/BatchEditForm';
 
-function Pagination({ page, totalPages, onPageChange, label }: {
-  page: number; totalPages: number; onPageChange: (page: number) => void; label: string;
+function Pagination({ page, totalPages, onPageChange, label, disabled }: {
+  page: number; totalPages: number; onPageChange: (page: number) => void; label: string; disabled?: boolean;
 }) {
   if (totalPages <= 1) return null;
   return (
     <nav className="pagination" aria-label={label}>
-      <button className="button secondary-button" disabled={page === 0} onClick={() => onPageChange(page - 1)}>Previous</button>
+      <button className="button secondary-button" disabled={disabled || page === 0} onClick={() => onPageChange(page - 1)}>Previous</button>
       <span>Page {page + 1} of {totalPages}</span>
-      <button className="button secondary-button" disabled={page + 1 >= totalPages} onClick={() => onPageChange(page + 1)}>Next</button>
+      <button className="button secondary-button" disabled={disabled || page + 1 >= totalPages} onClick={() => onPageChange(page + 1)}>Next</button>
     </nav>
   );
 }
@@ -20,13 +21,16 @@ function Pagination({ page, totalPages, onPageChange, label }: {
 export function PantryPage() {
   const [stock, setStock] = useState<StockPage<StockSummary> | null>(null);
   const [batches, setBatches] = useState<StockPage<StockBatch> | null>(null);
+  const [history, setHistory] = useState<StockPage<StockMovement> | null>(null);
   const [stockPage, setStockPage] = useState(0);
   const [batchPage, setBatchPage] = useState(0);
+  const [historyPage, setHistoryPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [receiving, setReceiving] = useState(false);
+  const [editing, setEditing] = useState<StockBatch | null>(null);
   const [name, setName] = useState('');
   const [unit, setUnit] = useState<IngredientUnit>('GRAM');
   const [busy, setBusy] = useState(false);
@@ -42,16 +46,18 @@ export function PantryPage() {
     Promise.all([
       apiRequest<StockPage<StockSummary>>(`/api/stock?page=${stockPage}`, { signal: controller.signal }),
       apiRequest<StockPage<StockBatch>>(`/api/stock/batches?page=${batchPage}`, { signal: controller.signal }),
+      apiRequest<StockPage<StockMovement>>(`/api/stock/movements?page=${historyPage}`, { signal: controller.signal }),
     ])
-      .then(([stockData, batchData]) => {
+      .then(([stockData, batchData, historyData]) => {
         if (controller.signal.aborted) return;
         setStock(stockData ?? null);
         setBatches(batchData ?? null);
+        setHistory(historyData ?? null);
       })
       .catch(error => { if (!controller.signal.aborted) setLoadError(describeApiError(error)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [attempt, stockPage, batchPage]);
+  }, [attempt, stockPage, batchPage, historyPage]);
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,7 +85,7 @@ export function PantryPage() {
     <div className="pantry-page">
       <div className="page-heading">
         <h1>Pantry</h1>
-        {!adding && !receiving && <div className="form-actions">
+        {!adding && !receiving && !editing && <div className="form-actions">
           <button className={`button${stock && stock.totalElements > 0 ? ' secondary-button' : ''}`} onClick={() => { setAdding(true); setFeedback(null); }}>Add ingredient</button>
           {stock && stock.totalElements > 0 && <button className="button" onClick={() => { setReceiving(true); setFeedback(null); }}>Add groceries</button>}
         </div>}
@@ -111,6 +117,7 @@ export function PantryPage() {
         setFeedback(`${batch.ingredientName}: ${batch.remainingQty} ${ingredientUnitLabels[batch.unit]} received.`);
         setReceiving(false);
         setBatchPage(0);
+        setHistoryPage(0);
         setAttempt(value => value + 1);
       }} />}
       <section className="settings-panel catalog-panel" aria-labelledby="catalog-heading">
@@ -132,7 +139,7 @@ export function PantryPage() {
               </tr>
             ))}</tbody>
           </table>
-          <Pagination page={stock.page} totalPages={stock.totalPages} onPageChange={setStockPage} label="Ingredient pages" />
+          <Pagination page={stock.page} totalPages={stock.totalPages} onPageChange={setStockPage} label="Ingredient pages" disabled={adding || receiving || Boolean(editing)} />
           </>
         )}
       </section>
@@ -142,15 +149,47 @@ export function PantryPage() {
           <>
             <ul className="batch-list">{batches.items.map(batch => (
               <li key={batch.id}>
-                <div className="batch-heading"><strong>{batch.ingredientName}</strong><strong>{batch.remainingQty} {ingredientUnitLabels[batch.unit]}</strong></div>
+                <div className="batch-heading">
+                  <div className="batch-identity"><strong>{batch.ingredientName}</strong><small>Batch #{batch.id}</small></div>
+                  <strong>{batch.remainingQty} {ingredientUnitLabels[batch.unit]}</strong>
+                </div>
                 <dl className="batch-details">
                   <div><dt>Received</dt><dd>{batch.receivedOn}</dd></div>
                   <div><dt>Expiry</dt><dd>{batch.expiresOn || 'Undated'}</dd></div>
-                  <div><dt>Status</dt><dd>{batch.expired ? 'Expired' : batch.remainingQty === '0' ? 'Depleted' : 'Usable'}</dd></div>
+                  <div><dt>Status</dt><dd>{batch.remainingQty === '0' ? 'Depleted' : batch.expired ? 'Expired' : 'Usable'}</dd></div>
                 </dl>
+                {editing?.id === batch.id ? <BatchEditForm key={batch.id} batch={editing} onCancel={() => setEditing(null)} onUpdated={(_, message) => {
+                  setEditing(null);
+                  setFeedback(message);
+                  setHistoryPage(0);
+                  setAttempt(value => value + 1);
+                }} /> : <button className="text-button" disabled={adding || receiving || Boolean(editing)}
+                  onClick={() => { setEditing(batch); setFeedback(null); }} aria-label={`Manage batch ${batch.id} (${batch.ingredientName})`}>Manage batch</button>}
               </li>
             ))}</ul>
-            <Pagination page={batches.page} totalPages={batches.totalPages} onPageChange={setBatchPage} label="Grocery batch pages" />
+            <Pagination page={batches.page} totalPages={batches.totalPages} onPageChange={setBatchPage} label="Grocery batch pages" disabled={adding || receiving || Boolean(editing)} />
+          </>
+        )}
+      </section>}
+      {!loading && !loadError && <section className="settings-panel" aria-labelledby="history-heading">
+        <h2 id="history-heading">Stock movement history</h2>
+        {!history || history.items.length === 0 ? <p className="field-hint">No stock movements yet.</p> : (
+          <>
+            <ul className="batch-list">{history.items.map(movement => (
+              <li key={movement.id}>
+                <div className="batch-heading">
+                  <div className="batch-identity"><strong>{movementLabels[movement.kind]} · {movement.ingredientName}</strong><small>Batch #{movement.batchId}</small></div>
+                  <strong>{movement.deltaQty !== '0' && !movement.deltaQty.startsWith('-') ? '+' : ''}{movement.deltaQty} {ingredientUnitLabels[movement.unit]}</strong>
+                </div>
+                <p className="movement-reason">{movement.reason}</p>
+                {movement.dateChange && <dl className="batch-details">
+                  <div><dt>Received date</dt><dd>{movement.dateChange.receivedBefore} → {movement.dateChange.receivedAfter}</dd></div>
+                  <div><dt>Expiry date</dt><dd>{movement.dateChange.expiryBefore || 'Undated'} → {movement.dateChange.expiryAfter || 'Undated'}</dd></div>
+                </dl>}
+                <p className="movement-meta">{movement.actorEmail} · <time dateTime={movement.createdAt}>{new Date(movement.createdAt).toLocaleString()}</time></p>
+              </li>
+            ))}</ul>
+            <Pagination page={history.page} totalPages={history.totalPages} onPageChange={setHistoryPage} label="Stock movement pages" disabled={adding || receiving || Boolean(editing)} />
           </>
         )}
       </section>}

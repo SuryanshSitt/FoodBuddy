@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -41,12 +42,80 @@ public class StockService {
         Ingredient ingredient = ingredients.lockByIdAndHouseholdId(request.ingredientId(), household.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ingredient was not found."));
         BigDecimal quantity = request.quantity();
-        if (ingredient.getUnit() == IngredientUnit.PIECE && quantity.stripTrailingZeros().scale() > 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a whole number of pieces.");
-        }
+        requireWholePieces(ingredient, quantity);
         StockBatch batch = batches.save(new StockBatch(ingredient, request.receivedOn(), request.expiresOn(), quantity));
         movements.save(new StockMovement(batch, StockMovementKind.RECEIPT, quantity, "Grocery receipt", member.getProfile()));
         return batchDetails(batch, today(household));
+    }
+
+    @Transactional
+    public StockDtos.Batch correct(String email, Long id, StockDtos.Correction request) {
+        HouseholdMember member = households.lockCurrentMembership(email);
+        StockBatch batch = lockBatch(id, member.getHousehold().getId());
+        requireWholePieces(batch.getIngredient(), request.balance());
+        if (batch.getRemainingQty().compareTo(request.expectedBalance()) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock balance changed. Refresh the batch before correcting it.");
+        }
+        if (batch.getRemainingQty().compareTo(request.balance()) == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a corrected balance different from the current balance.");
+        }
+        BigDecimal delta = batch.changeBalance(request.balance());
+        movements.save(new StockMovement(batch, StockMovementKind.CORRECTION, delta, request.reason().strip(), member.getProfile()));
+        return batchDetails(batch, today(member.getHousehold()));
+    }
+
+    @Transactional
+    public StockDtos.Batch discard(String email, Long id, StockDtos.Discard request) {
+        HouseholdMember member = households.lockCurrentMembership(email);
+        StockBatch batch = lockBatch(id, member.getHousehold().getId());
+        requireWholePieces(batch.getIngredient(), request.quantity());
+        if (request.quantity().compareTo(batch.getRemainingQty()) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Discard quantity exceeds the current batch balance.");
+        }
+        BigDecimal delta = batch.changeBalance(batch.getRemainingQty().subtract(request.quantity()));
+        movements.save(new StockMovement(batch, StockMovementKind.DISCARD, delta, request.reason().strip(), member.getProfile()));
+        return batchDetails(batch, today(member.getHousehold()));
+    }
+
+    @Transactional
+    public StockDtos.Batch editDates(String email, Long id, StockDtos.DateEdit request) {
+        HouseholdMember member = households.lockCurrentMembership(email);
+        StockBatch batch = lockBatch(id, member.getHousehold().getId());
+        if (!batch.getReceivedOn().equals(request.expectedReceivedOn()) || !Objects.equals(batch.getExpiresOn(), request.expectedExpiresOn())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Batch dates changed. Refresh the batch before editing them.");
+        }
+        if (batch.getReceivedOn().equals(request.receivedOn()) && Objects.equals(batch.getExpiresOn(), request.expiresOn())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Change at least one batch date.");
+        }
+        StockMovement movement = StockMovement.dateEdit(batch, request.receivedOn(), request.expiresOn(), request.reason().strip(), member.getProfile());
+        batch.changeDates(request.receivedOn(), request.expiresOn());
+        movements.save(movement);
+        return batchDetails(batch, today(member.getHousehold()));
+    }
+
+    @Transactional(readOnly = true)
+    public StockDtos.StockPage<StockDtos.Movement> listMovements(String email, int page, int size) {
+        Household household = households.currentMembership(email).getHousehold();
+        Page<StockMovement> result = movements.findAllByBatch_Ingredient_Household_IdOrderByCreatedAtDescIdDesc(household.getId(), pagination(page, size));
+        return pageResult(result.map(this::movementDetails), today(household));
+    }
+
+    private StockBatch lockBatch(Long id, Long householdId) {
+        Long ingredientId = batches.findIngredientIdByBatchAndHousehold(id, householdId)
+                .orElseThrow(this::batchNotFound);
+        // Read the batch balance only after acquiring the same ingredient lock used by receipts.
+        ingredients.lockByIdAndHouseholdId(ingredientId, householdId).orElseThrow(this::batchNotFound);
+        return batches.findByIdAndIngredient_Household_Id(id, householdId).orElseThrow(this::batchNotFound);
+    }
+
+    private void requireWholePieces(Ingredient ingredient, BigDecimal quantity) {
+        if (ingredient.getUnit() == IngredientUnit.PIECE && quantity.stripTrailingZeros().scale() > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a whole number of pieces.");
+        }
+    }
+
+    private ResponseStatusException batchNotFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Stock batch was not found.");
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +148,16 @@ public class StockService {
         Household household = households.currentMembership(email).getHousehold();
         return batches.findByIdAndIngredient_Household_Id(id, household.getId())
                 .map(batch -> batchDetails(batch, today(household)))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Stock batch was not found."));
+                .orElseThrow(this::batchNotFound);
+    }
+
+    private StockDtos.Movement movementDetails(StockMovement movement) {
+        StockBatch batch = movement.getBatch();
+        StockDtos.DateChange dateChange = movement.getKind() == StockMovementKind.DATE_EDIT
+                ? new StockDtos.DateChange(movement.getPreviousReceivedOn(), movement.getPreviousExpiresOn(),
+                movement.getUpdatedReceivedOn(), movement.getUpdatedExpiresOn()) : null;
+        return new StockDtos.Movement(movement.getId(), batch.getId(), batch.getIngredient().getName(), batch.getIngredient().getUnit(),
+                movement.getKind(), number(movement.getDeltaQty()), movement.getReason(), movement.getActor().getEmail(), movement.getCreatedAt(), dateChange);
     }
 
     private StockDtos.Batch batchDetails(StockBatch batch, LocalDate today) {

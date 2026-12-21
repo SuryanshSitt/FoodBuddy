@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PantryPage } from './PantryPage';
-import type { StockBatch, StockSummary } from '../api/stock';
+import type { StockBatch, StockMovement, StockSummary } from '../api/stock';
 
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -24,7 +24,7 @@ describe('ingredient catalog', () => {
         catalog.push({ ingredientId: created.id, ingredientName: created.name, unit: created.unit, totalQty: '0', usableQty: '0' });
         return json(created, 201);
       }
-      return json(page(path.startsWith('/api/stock/batches') ? [] : catalog));
+      return json(page(path.startsWith('/api/stock/batches') || path.startsWith('/api/stock/movements') ? [] : catalog));
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<PantryPage />);
@@ -43,7 +43,7 @@ describe('ingredient catalog', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/csrf') return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
       if (options.method === 'POST') return json({ detail: 'Ingredient already exists.', requestId: 'request-123' }, 409);
-      return json(page(path.startsWith('/api/stock/batches') ? [] : [{ ingredientId: 1, ingredientName: 'Eggs', unit: 'PIECE', usableQty: '0', totalQty: '0' }]));
+      return json(page(path.startsWith('/api/stock/batches') || path.startsWith('/api/stock/movements') ? [] : [{ ingredientId: 1, ingredientName: 'Eggs', unit: 'PIECE', usableQty: '0', totalQty: '0' }]));
     }));
     render(<PantryPage />);
 
@@ -61,7 +61,7 @@ describe('ingredient catalog', () => {
   it('offers a retry when loading the catalog fails', async () => {
     let failed = false;
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string) => {
-      if (path.startsWith('/api/stock/batches')) return json(page([]));
+      if (path.startsWith('/api/stock/batches') || path.startsWith('/api/stock/movements')) return json(page([]));
       if (!failed) { failed = true; return json({ detail: 'Could not load ingredients.' }, 500); }
       return json(page([{ ingredientId: 2, ingredientName: 'Milk', unit: 'MILLILITRE', usableQty: '0', totalQty: '0' }]));
     }));
@@ -89,6 +89,7 @@ describe('ingredient catalog', () => {
         return json(batch, 201);
       }
       if (path.startsWith('/api/stock/batches')) return json(page(batches));
+      if (path.startsWith('/api/stock/movements')) return json(page([]));
       return json(page([summary]));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -112,14 +113,45 @@ describe('ingredient catalog', () => {
     const batch = (id: number, remainingQty: string, expiresOn: string | null, expired: boolean): StockBatch => ({
       id, ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', remainingQty, receivedOn: '2026-12-20', expiresOn, expired,
     });
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string) => path.startsWith('/api/stock/batches')
-      ? json(page([batch(1, '150', '2026-12-20', true), batch(2, '500', '2026-12-28', false), batch(3, '50', null, false)]))
-      : json(page([{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', usableQty: '550', totalQty: '700' }]))));
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/stock/batches')) return json(page([batch(1, '150', '2026-12-20', true), batch(2, '500', '2026-12-28', false), batch(3, '50', null, false)]));
+      if (path.startsWith('/api/stock/movements')) return json(page([]));
+      return json(page([{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', usableQty: '550', totalQty: '700' }]));
+    }));
     render(<PantryPage />);
 
     expect(await screen.findByRole('cell', { name: '550 g' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '700 g' })).toBeInTheDocument();
     expect(screen.getByText('Expired')).toBeInTheDocument();
     expect(screen.getByText('Undated')).toBeInTheDocument();
+  });
+
+  it('corrects a batch and refreshes its balance and movement history', async () => {
+    const batch: StockBatch = { id: 1, ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', remainingQty: '150', receivedOn: '2026-12-21', expiresOn: null, expired: false };
+    const movements: StockMovement[] = [];
+    const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/csrf') return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/stock/batches/1/corrections') {
+        const request = JSON.parse(options.body as string);
+        batch.remainingQty = request.balance;
+        movements.push({ id: 2, batchId: 1, ingredientName: 'Rice', unit: 'GRAM', kind: 'CORRECTION', deltaQty: '-30',
+          reason: request.reason, actorEmail: 'owner@example.com', createdAt: '2026-12-21T10:00:00Z', dateChange: null });
+        return json(batch);
+      }
+      if (path.startsWith('/api/stock/batches')) return json(page([batch]));
+      if (path.startsWith('/api/stock/movements')) return json(page(movements));
+      return json(page([{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', totalQty: batch.remainingQty, usableQty: batch.remainingQty }]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PantryPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage batch 1 (Rice)' }));
+    fireEvent.change(screen.getByLabelText('Corrected balance (g)'), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Counted again' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save change' }));
+    expect(await screen.findByText('Balance corrected.')).toBeInTheDocument();
+    expect(await screen.findAllByRole('cell', { name: '120 g' })).toHaveLength(2);
+    expect(await screen.findByText('Correction · Rice')).toBeInTheDocument();
+    expect(screen.getByText('-30 g')).toBeInTheDocument();
+    expect(screen.getByText('Counted again')).toBeInTheDocument();
   });
 });

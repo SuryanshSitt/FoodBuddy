@@ -37,7 +37,7 @@ a {
   color: var(--color-accent);
 }
 
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, main:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, main:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }
@@ -171,7 +171,7 @@ h1 {
   font-weight: 600;
 }
 
-input, select {
+input, select, textarea {
   width: 100%;
   min-height: 48px;
   padding: var(--space-1) var(--space-2);
@@ -265,6 +265,14 @@ input, select {
 .batch-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: var(--space-1); margin: var(--space-1) 0 0; }
 .batch-details dt { color: var(--color-muted); font-size: .875rem; }
 .batch-details dd { margin: 0; overflow-wrap: anywhere; }
+.batch-identity { display: flex; flex-direction: column; min-width: 0; }
+.batch-identity small, .movement-meta { color: var(--color-muted); font-size: .875rem; overflow-wrap: anywhere; }
+.batch-list .text-button { margin-top: var(--space-1); }
+.batch-edit-form { margin-top: var(--space-2); padding: var(--space-2); background: var(--color-background); border-radius: var(--radius); }
+.batch-edit-form .form { margin-top: var(--space-1); }
+.batch-edit-form textarea { min-height: 72px; resize: vertical; }
+.movement-reason { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.movement-meta { margin: var(--space-1) 0 0; }
 
 @media (max-width: 640px) {
   .header-inner {

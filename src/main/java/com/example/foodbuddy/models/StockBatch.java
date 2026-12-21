@@ -41,4 +41,15 @@ public class StockBatch {
     public boolean isExpired(LocalDate today) {
         return expiresOn != null && expiresOn.isBefore(today);
     }
+
+    public BigDecimal changeBalance(BigDecimal quantity) {
+        BigDecimal difference = quantity.subtract(remainingQty);
+        remainingQty = quantity;
+        return difference;
+    }
+
+    public void changeDates(LocalDate receivedOn, LocalDate expiresOn) {
+        this.receivedOn = receivedOn;
+        this.expiresOn = expiresOn;
+    }
 }

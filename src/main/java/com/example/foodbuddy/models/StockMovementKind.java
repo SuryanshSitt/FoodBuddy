@@ -1,5 +1,5 @@
 package com.example.foodbuddy.models;
 
 public enum StockMovementKind {
-    RECEIPT
+    RECEIPT, CORRECTION, DISCARD, DATE_EDIT
 }

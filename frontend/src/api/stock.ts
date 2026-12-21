@@ -26,3 +26,27 @@ export interface StockPage<T> {
   totalElements: number;
   businessDate: string;
 }
+
+export type StockMovementKind = 'RECEIPT' | 'CORRECTION' | 'DISCARD' | 'DATE_EDIT';
+
+export interface StockMovement {
+  id: number;
+  batchId: number;
+  ingredientName: string;
+  unit: IngredientUnit;
+  kind: StockMovementKind;
+  deltaQty: string;
+  reason: string;
+  actorEmail: string;
+  createdAt: string;
+  dateChange: {
+    receivedBefore: string;
+    expiryBefore: string | null;
+    receivedAfter: string;
+    expiryAfter: string | null;
+  } | null;
+}
+
+export const movementLabels: Record<StockMovementKind, string> = {
+  RECEIPT: 'Receipt', CORRECTION: 'Correction', DISCARD: 'Discard', DATE_EDIT: 'Date edit',
+};

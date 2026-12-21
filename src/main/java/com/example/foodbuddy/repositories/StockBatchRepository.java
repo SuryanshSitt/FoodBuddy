@@ -21,6 +21,9 @@ public interface StockBatchRepository extends JpaRepository<StockBatch, Long> {
     @EntityGraph(attributePaths = "ingredient")
     Optional<StockBatch> findByIdAndIngredient_Household_Id(Long id, Long householdId);
 
+    @Query("select b.ingredient.id from StockBatch b where b.id = :id and b.ingredient.household.id = :householdId")
+    Optional<Long> findIngredientIdByBatchAndHousehold(@Param("id") Long id, @Param("householdId") Long householdId);
+
     @Query("""
             select b.ingredient.id as ingredientId, sum(b.remainingQty) as totalQty,
                    sum(case when b.expiresOn is null or b.expiresOn >= :today then b.remainingQty else 0 end) as usableQty

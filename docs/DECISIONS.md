@@ -15,6 +15,7 @@ The proposal and implementation plan define the requirements. The user's attache
 | Roles | Owners and members can manage shared recipes and stock. Household administration is owner-only. |
 | Timezone | Default to the creator's browser timezone and allow the household owner to change it. Evaluate stock expiry using the household's local date. |
 | Stock movements | Record receipts, corrections, discards and cooking deductions as movements. Require a reason for stock corrections and discards. Reconcile each batch's balance to its movements. |
+| Stock corrections and discards | Corrections specify the final balance, with the difference recorded as a signed movement. Allow partial or full discards, and keep depleted batches visible for review and correction. Changes to batch dates are recorded as zero-quantity movements with the previous and updated dates. |
 | Batch dates | Allow receipt and expiry date edits, recording the actor and reason. |
 | Receipt date validation | Accept any valid calendar dates, including already expired purchases. Expiry determines usable stock, using the household's local date. |
 | Allocation | Use earliest expiry, then batch ID. Undated batches come last. |

@@ -283,6 +283,108 @@ class AuthHouseholdTests {
         }
     }
 
+    @Test
+    void stockCorrectionsDiscardsAndDateEditsPreserveAnAuditableBalance() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
+            owner.registerAndLogin(email("history-owner"));
+            member.registerAndLogin(email("history-member"));
+            outsider.registerAndLogin(email("history-outsider"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "History home", "timezone", "UTC")));
+            assertThat(member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText())).statusCode()).isEqualTo(200);
+            assertThat(outsider.json("POST", "/api/households", Map.of("name", "Other home", "timezone", "UTC")).statusCode()).isEqualTo(201);
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long eggs = body(owner.json("POST", "/api/ingredients", Map.of("name", "Eggs", "unit", "PIECE"))).get("id").asLong();
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            long riceBatch = receiveBatch(owner, rice, "150", today, null);
+            long eggsBatch = receiveBatch(owner, eggs, "2", today, null);
+            String base = "/api/stock/batches/" + riceBatch;
+            String corrections = base + "/corrections";
+            String discards = base + "/discards";
+            String dates = base + "/dates";
+
+            assertThat(outsider.json("POST", corrections, correction("120", "150", "Counted again")).statusCode()).isEqualTo(404);
+            assertThat(outsider.json("POST", discards, Map.of("quantity", "10", "reason", "Waste")).statusCode()).isEqualTo(404);
+            assertThat(body(outsider.get("/api/stock/movements")).get("totalElements").asLong()).isZero();
+            assertThat(owner.json("POST", corrections, correction("120", "150", "  ")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", corrections, correction("-1", "150", "Counted again")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", corrections, correction("150", "150", "No change")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/stock/batches/" + eggsBatch + "/corrections", correction("1.5", "2", "Counted again")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", "/api/stock/batches/" + eggsBatch + "/discards", Map.of("quantity", "0.5", "reason", "Broken")).statusCode()).isEqualTo(400);
+            verifyBalance(riceBatch, "150", 1);
+            verifyBalance(eggsBatch, "2", 1);
+
+            assertThat(body(owner.json("POST", corrections, correction("120", "150", "Counted again"))).get("remainingQty").asText()).isEqualTo("120");
+            assertThat(member.json("POST", corrections, correction("140", "150", "Stale count")).statusCode()).isEqualTo(409);
+            assertThat(body(member.json("POST", discards, Map.of("quantity", "20", "reason", "Spilled"))).get("remainingQty").asText()).isEqualTo("100");
+            assertThat(member.json("POST", discards, Map.of("quantity", "101", "reason", "Too much")).statusCode()).isEqualTo(409);
+            assertThat(body(owner.json("POST", corrections, correction("130", "100", "Recount"))).get("remainingQty").asText()).isEqualTo("130");
+            assertThat(body(member.json("POST", discards, Map.of("quantity", "130", "reason", "Discard rest"))).get("remainingQty").asText()).isEqualTo("0");
+            verifyBalance(riceBatch, "0", 5);
+            assertThat(body(owner.get(base)).get("remainingQty").asText()).isEqualTo("0");
+            assertThat(body(owner.json("POST", corrections, correction("10", "0", "Found remaining rice"))).get("remainingQty").asText()).isEqualTo("10");
+
+            Map<String, Object> dateEdit = Map.of("receivedOn", today.minusDays(1).toString(), "expiresOn", today.minusDays(1).toString(),
+                    "expectedReceivedOn", today.toString(), "reason", "Corrected package dates");
+            assertThat(outsider.json("PATCH", dates, dateEdit).statusCode()).isEqualTo(404);
+            JsonNode updated = body(member.json("PATCH", dates, dateEdit));
+            assertThat(updated.get("expired").asBoolean()).isTrue();
+            assertThat(member.json("PATCH", dates, dateEdit).statusCode()).isEqualTo(409);
+            verifyBalance(riceBatch, "10", 7);
+            JsonNode stock = body(owner.get("/api/stock")).get("items").get(1);
+            assertThat(stock.get("totalQty").asText()).isEqualTo("10");
+            assertThat(stock.get("usableQty").asText()).isEqualTo("0");
+
+            JsonNode history = body(owner.get("/api/stock/movements?page=0&size=2"));
+            assertThat(history.get("totalElements").asLong()).isEqualTo(8);
+            assertThat(history.get("totalPages").asInt()).isEqualTo(4);
+            JsonNode latest = history.get("items").get(0);
+            assertThat(latest.get("kind").asText()).isEqualTo("DATE_EDIT");
+            assertThat(latest.get("deltaQty").asText()).isEqualTo("0");
+            assertThat(latest.get("reason").asText()).isEqualTo("Corrected package dates");
+            assertThat(latest.get("actorEmail").asText()).isEqualTo(body(member.get("/api/auth/me")).get("email").asText());
+            assertThat(latest.get("dateChange").get("receivedBefore").asText()).isEqualTo(today.toString());
+            assertThat(latest.get("dateChange").get("expiryBefore").isNull()).isTrue();
+            assertThat(latest.get("dateChange").get("expiryAfter").asText()).isEqualTo(today.minusDays(1).toString());
+        }
+    }
+
+    @Test
+    void competingDiscardsDoNotOverdrawTheBatch() throws Exception {
+        try (Client owner = new Client(); Client member = new Client()) {
+            owner.registerAndLogin(email("discard-owner"));
+            member.registerAndLogin(email("discard-member"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Discard home", "timezone", "UTC")));
+            assertThat(member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText())).statusCode()).isEqualTo(200);
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long batch = receiveBatch(owner, rice, "100", LocalDate.now(ZoneOffset.UTC), null);
+            CompletableFuture<Integer> first = CompletableFuture.supplyAsync(() -> discardFor(owner, batch));
+            CompletableFuture<Integer> second = CompletableFuture.supplyAsync(() -> discardFor(member, batch));
+            assertThat(java.util.List.of(first.join(), second.join())).containsExactlyInAnyOrder(200, 409);
+            verifyBalance(batch, "20", 2);
+        }
+    }
+
+    private int discardFor(Client client, long batch) {
+        try {
+            return client.json("POST", "/api/stock/batches/" + batch + "/discards", Map.of("quantity", "80", "reason", "Discarded"))
+                    .statusCode();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private Map<String, Object> correction(String balance, String expected, String reason) {
+        return Map.of("balance", balance, "expectedBalance", expected, "reason", reason);
+    }
+
+    private void verifyBalance(long batch, String expected, int movementCount) {
+        var history = stockMovements.findAllByBatch_Id(batch);
+        assertThat(history).hasSize(movementCount);
+        BigDecimal sum = history.stream().map(movement -> movement.getDeltaQty()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(sum).isEqualByComparingTo(expected);
+        assertThat(stockBatches.findById(batch).orElseThrow().getRemainingQty()).isEqualByComparingTo(sum);
+    }
+
     private Map<String, Object> receipt(long ingredientId, String quantity, LocalDate received, LocalDate expiry) {
         Map<String, Object> request = new java.util.HashMap<>();
         request.put("ingredientId", ingredientId);

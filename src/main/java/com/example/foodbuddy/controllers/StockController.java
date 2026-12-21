@@ -39,4 +39,25 @@ public class StockController {
     public StockDtos.Batch getBatch(Principal principal, @PathVariable Long id) {
         return stock.getBatch(principal.getName(), id);
     }
+
+    @PostMapping("/batches/{id}/corrections")
+    public StockDtos.Batch correct(Principal principal, @PathVariable Long id, @Valid @RequestBody StockDtos.Correction request) {
+        return stock.correct(principal.getName(), id, request);
+    }
+
+    @PostMapping("/batches/{id}/discards")
+    public StockDtos.Batch discard(Principal principal, @PathVariable Long id, @Valid @RequestBody StockDtos.Discard request) {
+        return stock.discard(principal.getName(), id, request);
+    }
+
+    @PatchMapping("/batches/{id}/dates")
+    public StockDtos.Batch editDates(Principal principal, @PathVariable Long id, @Valid @RequestBody StockDtos.DateEdit request) {
+        return stock.editDates(principal.getName(), id, request);
+    }
+
+    @GetMapping("/movements")
+    public StockDtos.StockPage<StockDtos.Movement> listMovements(Principal principal,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return stock.listMovements(principal.getName(), page, size);
+    }
 }
