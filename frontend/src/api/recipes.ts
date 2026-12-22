@@ -36,6 +36,27 @@ export interface RecipeCatalog {
   totalElements: number;
 }
 
+export interface RecipeAvailability {
+  recipeId: number;
+  recipeRevision: number;
+  baseServings: number;
+  people: number;
+  asOfDate: string;
+  readyToCook: boolean;
+  suggestedPeople: number | null;
+  ingredients: {
+    ingredientId: number;
+    ingredientName: string;
+    unit: IngredientUnit;
+    baseQuantity: string;
+    requiredQuantity: string;
+    usableQuantity: string;
+    missingQuantity: string;
+    compatible: boolean;
+    deductions: { batchId: number; expiresOn: string | null; quantity: string }[];
+  }[];
+}
+
 export interface RecipeDraft {
   title: string;
   baseServings: string;

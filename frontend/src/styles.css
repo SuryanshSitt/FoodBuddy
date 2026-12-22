@@ -288,6 +288,14 @@ input, select, textarea {
 .recipe-line { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); }
 .recipe-line .text-button { margin: 0; }
 .recipe-instructions { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.availability-panel .panel-heading { flex-wrap: wrap; }
+.availability-panel .form { max-width: 240px; }
+.availability-table th:not(:first-child), .availability-table td:not(:first-child) { width: 24%; }
+.availability-table tbody th { color: var(--color-text); }
+.piece-warning { display: block; font-weight: 400; color: var(--color-muted); }
+.shortage-quantity { font-weight: 700; }
+.deduction-list { padding-left: var(--space-3); margin-top: var(--space-1); }
+.deduction-list li { padding: var(--space-1) 0; border: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 640px) {
   .recipe-line { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); }

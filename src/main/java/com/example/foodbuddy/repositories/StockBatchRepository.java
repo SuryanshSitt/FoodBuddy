@@ -33,6 +33,14 @@ public interface StockBatchRepository extends JpaRepository<StockBatch, Long> {
             """)
     List<Totals> totalsForIngredients(@Param("ingredientIds") Collection<Long> ingredientIds, @Param("today") LocalDate today);
 
+    @Query("""
+            select b from StockBatch b
+            where b.ingredient.id in :ingredientIds and b.remainingQty > 0
+              and (b.expiresOn is null or b.expiresOn >= :today)
+            order by b.ingredient.id, case when b.expiresOn is null then 1 else 0 end, b.expiresOn, b.id
+            """)
+    List<StockBatch> findUsableBatches(@Param("ingredientIds") Collection<Long> ingredientIds, @Param("today") LocalDate today);
+
     interface Totals {
         Long getIngredientId();
         BigDecimal getTotalQty();

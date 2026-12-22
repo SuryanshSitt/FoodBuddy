@@ -2,8 +2,10 @@ package com.example.foodbuddy.controllers;
 
 import com.example.foodbuddy.dto.RecipeDtos;
 import com.example.foodbuddy.dto.GeneratedRecipeDtos;
+import com.example.foodbuddy.dto.AvailabilityDtos;
 import com.example.foodbuddy.integrations.gemini.GeminiRecipeClient;
 import com.example.foodbuddy.services.RecipeService;
+import com.example.foodbuddy.services.AvailabilityService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -15,10 +17,18 @@ import java.security.Principal;
 public class RecipeController {
     private final RecipeService recipes;
     private final GeminiRecipeClient gemini;
+    private final AvailabilityService availability;
 
-    public RecipeController(RecipeService recipes, GeminiRecipeClient gemini) {
+    public RecipeController(RecipeService recipes, GeminiRecipeClient gemini, AvailabilityService availability) {
         this.recipes = recipes;
         this.gemini = gemini;
+        this.availability = availability;
+    }
+
+    @GetMapping("/{id}/availability")
+    public AvailabilityDtos.Preview availability(Principal principal, @PathVariable Long id,
+                                                  @Valid @ModelAttribute AvailabilityDtos.Request request) {
+        return availability.preview(principal.getName(), id, request.people());
     }
 
     @PostMapping("/generate")

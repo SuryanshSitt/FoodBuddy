@@ -466,6 +466,78 @@ class AuthHouseholdTests {
     }
 
     @Test
+    void previewsRecipeScalingAndExpiryOrderedStockWithoutMutatingBalances() throws Exception {
+        try (Client owner = new Client(); Client outsider = new Client()) {
+            owner.registerAndLogin(email("preview-owner"));
+            outsider.registerAndLogin(email("preview-outsider"));
+            owner.json("POST", "/api/households", Map.of("name", "Preview home", "timezone", "UTC"));
+            outsider.json("POST", "/api/households", Map.of("name", "Other home", "timezone", "UTC"));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long peas = body(owner.json("POST", "/api/ingredients", Map.of("name", "Peas", "unit", "GRAM"))).get("id").asLong();
+            long eggs = body(owner.json("POST", "/api/ingredients", Map.of("name", "Eggs", "unit", "PIECE"))).get("id").asLong();
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            long expired = receiveBatch(owner, rice, "1000", today.minusDays(2), today.minusDays(1));
+            long undated = receiveBatch(owner, rice, "50", today, null);
+            long later = receiveBatch(owner, rice, "450", today, today.plusDays(2));
+            long first = receiveBatch(owner, rice, "150", today, today);
+            long tied = receiveBatch(owner, rice, "50", today, today);
+            long peaBatch = receiveBatch(owner, peas, "250", today, null);
+            long eggBatch = receiveBatch(owner, eggs, "2", today, null);
+            var lines = java.util.List.of(recipeLine(rice, "200"), recipeLine(peas, "100"));
+            long recipe = body(owner.json("POST", "/api/recipes", recipeRequest("Rice and peas", "2", lines, null))).get("id").asLong();
+            String path = "/api/recipes/" + recipe + "/availability";
+            assertThat(outsider.get(path + "?people=2").statusCode()).isEqualTo(404);
+            for (String invalid : java.util.List.of("0", "-1", "1.5", "abc", "2147483648", "")) {
+                var response = owner.get(path + "?people=" + invalid);
+                assertThat(response.statusCode()).isEqualTo(400);
+                assertThat(body(response).get("fieldErrors").get(0).get("field").asText()).isEqualTo("people");
+            }
+            JsonNode one = body(owner.get(path + "?people=1"));
+            assertThat(one.get("ingredients").get(0).get("requiredQuantity").asText()).isEqualTo("100");
+            assertThat(one.get("ingredients").get(1).get("requiredQuantity").asText()).isEqualTo("50");
+            JsonNode four = body(owner.get(path + "?people=4"));
+            assertThat(four.get("readyToCook").asBoolean()).isTrue();
+            JsonNode riceLine = four.get("ingredients").get(0);
+            assertThat(riceLine.get("requiredQuantity").asText()).isEqualTo("400");
+            assertThat(riceLine.get("usableQuantity").asText()).isEqualTo("700");
+            JsonNode deductions = riceLine.get("deductions");
+            assertThat(deductions.size()).isEqualTo(3);
+            assertThat(deductions.get(0).get("batchId").asLong()).isEqualTo(first);
+            assertThat(deductions.get(1).get("batchId").asLong()).isEqualTo(tied);
+            assertThat(deductions.get(2).get("batchId").asLong()).isEqualTo(later);
+            assertThat(deductions.get(2).get("quantity").asText()).isEqualTo("200");
+            JsonNode six = body(owner.get(path + "?people=6"));
+            assertThat(six.get("readyToCook").asBoolean()).isFalse();
+            assertThat(six.get("ingredients").get(1).get("missingQuantity").asText()).isEqualTo("50");
+            JsonNode seven = body(owner.get(path + "?people=7"));
+            assertThat(seven.get("ingredients").get(0).get("deductions").get(3).get("batchId").asLong()).isEqualTo(undated);
+            JsonNode three = body(owner.get(path + "?people=3"));
+            assertThat(three.get("ingredients").get(0).get("requiredQuantity").asText()).isEqualTo("300");
+            assertThat(body(owner.get("/api/recipes/" + recipe)).get("baseServings").asInt()).isEqualTo(2);
+
+            long eggRecipe = body(owner.json("POST", "/api/recipes", recipeRequest("Egg recipe", "2",
+                    java.util.List.of(recipeLine(eggs, "1")), null))).get("id").asLong();
+            JsonNode half = body(owner.get("/api/recipes/" + eggRecipe + "/availability?people=1"));
+            assertThat(half.get("readyToCook").asBoolean()).isFalse();
+            assertThat(half.get("suggestedPeople").asInt()).isEqualTo(2);
+            assertThat(half.get("ingredients").get(0).get("requiredQuantity").asText()).isEqualTo("0.5");
+            assertThat(half.get("ingredients").get(0).get("deductions").size()).isZero();
+            long fractionalRecipe = body(owner.json("POST", "/api/recipes", recipeRequest("Fractional recipe", "3",
+                    java.util.List.of(recipeLine(rice, "1"), recipeLine(eggs, "1")), null))).get("id").asLong();
+            JsonNode fractional = body(owner.get("/api/recipes/" + fractionalRecipe + "/availability?people=1"));
+            assertThat(fractional.get("ingredients").get(0).get("requiredQuantity").asText()).isEqualTo("0.334");
+            assertThat(fractional.get("ingredients").get(1).get("requiredQuantity").asText()).isEqualTo("1/3");
+            verifyBalance(expired, "1000", 1);
+            verifyBalance(undated, "50", 1);
+            verifyBalance(later, "450", 1);
+            verifyBalance(first, "150", 1);
+            verifyBalance(tied, "50", 1);
+            verifyBalance(peaBatch, "250", 1);
+            verifyBalance(eggBatch, "2", 1);
+        }
+    }
+
+    @Test
     void reviewedGeneratedRecipeCreatesIngredientsAndMacrosAtomically() throws Exception {
         try (Client owner = new Client()) {
             owner.registerAndLogin(email("generated-owner"));
