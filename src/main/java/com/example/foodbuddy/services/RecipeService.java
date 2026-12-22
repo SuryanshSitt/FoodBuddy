@@ -71,7 +71,7 @@ public class RecipeService {
         }
         recipes.save(recipe);
         GeneratedRecipeDtos.Macros totals = draft.macros();
-        macros.saveAndFlush(new DishMacro(recipe, totals.protein(), totals.carbohydrate(), totals.fat()));
+        macros.saveAndFlush(new DishMacro(recipe, totals.protein(), totals.carbohydrate(), totals.fat(), true));
         return details(recipe);
     }
 

@@ -7,6 +7,8 @@ interface Props {
   recipe: RecipeDetails;
   onReload: () => void;
   storageKey: string;
+  people: string;
+  onPeopleChange: (people: string) => void;
 }
 
 function readPending(storageKey: string): CookingRequest | null {
@@ -23,9 +25,8 @@ function readPending(storageKey: string): CookingRequest | null {
   return null;
 }
 
-export function AvailabilityPreview({ recipe, onReload, storageKey }: Props) {
+export function AvailabilityPreview({ recipe, onReload, storageKey, people, onPeopleChange }: Props) {
   const [pending, setPending] = useState<CookingRequest | null>(() => readPending(storageKey));
-  const [people, setPeople] = useState(String(pending?.people ?? recipe.baseServings));
   const [receipt, setReceipt] = useState<CookingReceipt | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -35,6 +36,10 @@ export function AvailabilityPreview({ recipe, onReload, storageKey }: Props) {
   const [attempt, setAttempt] = useState(0);
   const headcount = Number(people);
   const valid = people.trim() !== '' && Number.isInteger(headcount) && headcount > 0 && headcount <= 2147483647;
+
+  useEffect(() => {
+    if (pending) onPeopleChange(String(pending.people));
+  }, [pending, onPeopleChange]);
 
   useEffect(() => {
     setPreview(null);
@@ -156,7 +161,7 @@ export function AvailabilityPreview({ recipe, onReload, storageKey }: Props) {
         <label>Number of people
           <input type="number" required min="1" max="2147483647" step="1" inputMode="numeric"
             value={people} aria-invalid={!valid} aria-describedby={!valid ? 'people-error' : undefined}
-            onChange={event => { setPeople(event.target.value); setConfirmError(null); }} />
+            onChange={event => { onPeopleChange(event.target.value); setConfirmError(null); }} />
         </label>
       </div>
       {!valid ? <p id="people-error" role="alert" className="form-error">Enter a positive whole number of people.</p>
@@ -185,7 +190,7 @@ export function AvailabilityPreview({ recipe, onReload, storageKey }: Props) {
             {current.suggestedPeople !== null && (
               <div className="form-actions">
                 <p>Choose a headcount that uses whole pieces for every ingredient.</p>
-                <button type="button" className="button secondary-button" onClick={() => setPeople(String(current.suggestedPeople))}>
+                <button type="button" className="button secondary-button" onClick={() => onPeopleChange(String(current.suggestedPeople))}>
                   Use {current.suggestedPeople} {current.suggestedPeople === 1 ? 'person' : 'people'}
                 </button>
               </div>

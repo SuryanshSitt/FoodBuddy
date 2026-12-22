@@ -18,7 +18,28 @@ export interface RecipeLine {
 export interface RecipeDetails extends RecipeSummary {
   instructions: string | null;
   ingredients: RecipeLine[];
-  macros?: { protein: number; carbohydrate: number; fat: number; needsReview: boolean } | null;
+  macros?: { protein: number | null; carbohydrate: number | null; fat: number | null; needsReview: boolean } | null;
+}
+
+export interface MacroTotals {
+  protein: string | null;
+  carbohydrate: string | null;
+  fat: string | null;
+}
+
+export interface MacroProfile {
+  recipeId: number;
+  recipeRevision: number;
+  baseServings: number;
+  people: number;
+  reviewedBaseServings: number | null;
+  complete: boolean;
+  needsReview: boolean;
+  estimated: boolean;
+  base: MacroTotals;
+  baseDisplay: MacroTotals;
+  perServing: MacroTotals | null;
+  selected: MacroTotals | null;
 }
 
 export interface GeneratedRecipeDraft {

@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RecipeDetails } from '../api/recipes';
+import type { MacroTotals, RecipeDetails } from '../api/recipes';
 import { RecipeEditor } from '../components/RecipeEditor';
 import { NewRecipePage, RecipeDetailPage } from './RecipeDetailPage';
 import { RecipesPage } from './RecipesPage';
@@ -23,6 +23,57 @@ afterEach(() => {
 });
 
 describe('recipe management', () => {
+  it('saves unknown and zero macro values and scales nutrition using the cooking headcount', async () => {
+    let recipe: RecipeDetails = { id: 3, title: 'Rice', baseServings: 2, revision: 1, archived: false, instructions: null,
+      ingredients: [{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', quantity: '200' }] };
+    let totals: MacroTotals = { protein: null, carbohydrate: null, fat: null };
+    const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/csrf') return json({ token: 'test-token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/recipes/3') return json(recipe);
+      const people = Number(new URL(path, 'http://localhost').searchParams.get('people')) || 2;
+      if (path.startsWith('/api/recipes/3/macros')) {
+        if (options.method === 'PUT') {
+          const request = JSON.parse(options.body as string);
+          expect(request.expectedRevision).toBe(recipe.revision);
+          totals = { protein: request.protein, carbohydrate: request.carbohydrate, fat: request.fat };
+          recipe = { ...recipe, revision: recipe.revision + 1 };
+        }
+        const scale = (factor: number): MacroTotals => ({
+          protein: totals.protein === null ? null : (Number(totals.protein) * factor).toFixed(1),
+          carbohydrate: totals.carbohydrate === null ? null : (Number(totals.carbohydrate) * factor).toFixed(1),
+          fat: totals.fat === null ? null : (Number(totals.fat) * factor).toFixed(1),
+        });
+        return json({ recipeId: 3, recipeRevision: recipe.revision, baseServings: 2, people,
+          reviewedBaseServings: 2, complete: Object.values(totals).every(value => value !== null),
+          needsReview: false, estimated: false, base: totals, baseDisplay: scale(1), perServing: scale(0.5), selected: scale(people / 2) });
+      }
+      return json({ recipeId: 3, recipeRevision: recipe.revision, baseServings: 2, people, asOfDate: '2026-12-22',
+        readyToCook: false, suggestedPeople: null, ingredients: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<MemoryRouter initialEntries={['/recipes/3']}><Routes><Route path="/recipes/:id" element={<RecipeDetailPage />} /></Routes></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit nutrition' }));
+    fireEvent.change(screen.getByLabelText('Protein (g)'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Carbohydrate (g)'), { target: { value: '80' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save nutrition' }));
+    expect(await screen.findByText('Nutrition saved.')).toBeInTheDocument();
+    expect(await screen.findByText('Nutrition incomplete. Enter all three macros to enable portion logging.')).toBeInTheDocument();
+    expect(totals.fat).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit nutrition' }));
+    expect(screen.getByLabelText('Fat (g)')).toHaveValue(null);
+    fireEvent.change(screen.getByLabelText('Fat (g)'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save nutrition' }));
+    expect(await screen.findByText('Nutrition complete.')).toBeInTheDocument();
+    expect(totals.fat).toBe('0');
+    fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '4' } });
+    const selected = await screen.findByRole('row', { name: 'Selected (4 people) 40.0 g 160.0 g 0.0 g' });
+    expect(within(selected).getByRole('cell', { name: '40.0 g' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'One serving 10.0 g 40.0 g 0.0 g' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'Base (2 servings) 20.0 g 80.0 g 0.0 g' })).toBeInTheDocument();
+    expect(recipe.revision).toBe(3);
+    expect(recipe.baseServings).toBe(2);
+  });
+
   it('reviews the generated draft and sends edited macro totals only on save', async () => {
     const fetchMock = vi.fn().mockImplementation(async (path: string) => {
       if (path === '/api/auth/csrf') return json({ token: 'test-token', headerName: 'X-CSRF-TOKEN' });
@@ -70,6 +121,13 @@ describe('recipe management', () => {
         return json(recipe);
       }
       if (path === '/api/recipes/1') return json(recipe);
+      if (path.startsWith('/api/recipes/1/macros')) {
+        const empty = { protein: null, carbohydrate: null, fat: null };
+        return json({ recipeId: 1, recipeRevision: recipe!.revision, baseServings: recipe!.baseServings,
+          people: Number(new URL(path, 'http://localhost').searchParams.get('people')) || recipe!.baseServings,
+          complete: false, needsReview: false, estimated: false, reviewedBaseServings: null,
+          base: empty, baseDisplay: empty, perServing: empty, selected: empty });
+      }
       const items = recipe && (!recipe.archived || path.includes('includeArchived=true')) ? [recipe] : [];
       return json({ items, page: 0, totalPages: items.length ? 1 : 0, totalElements: items.length });
     });

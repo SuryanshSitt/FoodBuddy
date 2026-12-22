@@ -1,7 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AvailabilityPreview } from './AvailabilityPreview';
 import type { CookingReceipt, RecipeAvailability, RecipeDetails } from '../api/recipes';
+
+function PreviewHarness({ recipe, storageKey }: { recipe: RecipeDetails; storageKey: string }) {
+  const [people, setPeople] = useState(String(recipe.baseServings));
+  return <AvailabilityPreview recipe={recipe} storageKey={storageKey} people={people} onPeopleChange={setPeople} onReload={vi.fn()} />;
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -31,7 +37,7 @@ it('refreshes the preview for valid headcounts and explains shortages and fracti
     return new Response(JSON.stringify(result), { status: 200 });
   });
   vi.stubGlobal('fetch', fetchMock);
-  render(<AvailabilityPreview recipe={recipe} onReload={vi.fn()} storageKey="preview-test" />);
+  render(<PreviewHarness recipe={recipe} storageKey="preview-test" />);
   const input = screen.getByLabelText('Number of people');
   expect(input).toHaveValue(2);
   expect(await screen.findByText('All ingredients are available.')).toBeInTheDocument();
@@ -92,13 +98,13 @@ it('recovers a lost cooking response with the same request key after remounting'
     return json(availability(requests.length === 0));
   });
   vi.stubGlobal('fetch', fetchMock);
-  const first = render(<AvailabilityPreview recipe={cookingRecipe} onReload={vi.fn()} storageKey={storageKey} />);
+  const first = render(<PreviewHarness recipe={cookingRecipe} storageKey={storageKey} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm cooking' }));
   expect(await screen.findByRole('button', { name: 'Retry confirmation' })).toBeInTheDocument();
   expect(JSON.parse(sessionStorage.getItem(storageKey)!)).toEqual(JSON.parse(requests[0]));
   first.unmount();
 
-  render(<AvailabilityPreview recipe={cookingRecipe} onReload={vi.fn()} storageKey={storageKey} />);
+  render(<PreviewHarness recipe={cookingRecipe} storageKey={storageKey} />);
   expect(screen.getByRole('heading', { name: 'Resume cooking confirmation' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry confirmation' }));
   expect(await screen.findByRole('heading', { name: 'Cooking confirmed' })).toBeInTheDocument();
@@ -123,7 +129,7 @@ it('refreshes stock after a rejected confirmation and clears its request key', a
     }
     return json(availability(!rejected));
   }));
-  render(<AvailabilityPreview recipe={cookingRecipe} onReload={vi.fn()} storageKey={storageKey} />);
+  render(<PreviewHarness recipe={cookingRecipe} storageKey={storageKey} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm cooking' }));
   expect(await screen.findByText('Stock changed or is insufficient.')).toBeInTheDocument();
   expect(await screen.findByText('Cooking is blocked by shortages or fractional pieces.')).toBeInTheDocument();

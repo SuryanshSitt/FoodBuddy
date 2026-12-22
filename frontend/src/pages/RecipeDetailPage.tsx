@@ -6,6 +6,7 @@ import type { RecipeDetails } from '../api/recipes';
 import { RecipeEditor } from '../components/RecipeEditor';
 import { AvailabilityPreview } from '../components/AvailabilityPreview';
 import { useAuth } from '../components/AuthProvider';
+import { DishNutrition } from '../components/DishNutrition';
 
 export function NewRecipePage() {
   const navigate = useNavigate();
@@ -16,6 +17,7 @@ export function RecipeDetailPage() {
   const { account } = useAuth();
   const { id } = useParams();
   const [recipe, setRecipe] = useState<RecipeDetails | null>(null);
+  const [people, setPeople] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -33,7 +35,12 @@ export function RecipeDetailPage() {
     setFeedback(null);
     setRecipe(null);
     apiRequest<RecipeDetails>(`/api/recipes/${id}`, { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setRecipe(value ?? null); })
+      .then(value => {
+        if (!controller.signal.aborted) {
+          setRecipe(value ?? null);
+          setPeople(String(value?.baseServings ?? ''));
+        }
+      })
       .catch(reason => { if (!controller.signal.aborted) setError(describeApiError(reason)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -73,7 +80,13 @@ export function RecipeDetailPage() {
       <button className="button secondary-button" onClick={reload}>Try again</button><Link to="/recipes">Back to recipes</Link></section>
   );
   if (editing) return <RecipeEditor key={`${recipe.id}-${recipe.revision}`} recipe={recipe} onCancel={() => setEditing(false)} onReload={reload}
-    onSaved={updated => { setRecipe(updated); setEditing(false); setFeedback('Recipe updated.'); }} />;
+    onSaved={updated => {
+      if (updated.baseServings !== recipe.baseServings) setPeople(String(updated.baseServings));
+      setRecipe(updated); setEditing(false); setFeedback('Recipe updated.');
+    }} />;
+
+  const headcount = Number(people);
+  const selectedPeople = people.trim() !== '' && Number.isInteger(headcount) && headcount > 0 && headcount <= 2147483647 ? headcount : null;
 
   return (
     <div className="recipe-page">
@@ -94,13 +107,12 @@ export function RecipeDetailPage() {
         <table className="catalog-table"><thead><tr><th scope="col">Ingredient</th><th scope="col">Quantity</th></tr></thead>
           <tbody>{recipe.ingredients.map(line => <tr key={line.ingredientId}><td>{line.ingredientName}</td><td>{line.quantity} {ingredientUnitLabels[line.unit]}</td></tr>)}</tbody></table>
         {recipe.instructions && <><h3>Instructions</h3><p className="recipe-instructions">{recipe.instructions}</p></>}
-        {recipe.macros && <><h3>Estimated macros for the full recipe</h3>
-          {recipe.macros.needsReview && <p className="field-hint">Recipe quantities changed. These estimates need review.</p>}
-          <p>Protein {recipe.macros.protein.toFixed(1)} g · Carbohydrate {recipe.macros.carbohydrate.toFixed(1)} g · Fat {recipe.macros.fat.toFixed(1)} g</p>
-        </>}
       </section>
-      {account?.household && <AvailabilityPreview key={`${account.id}-${account.household.id}-${recipe.id}-${recipe.revision}`}
-        storageKey={`foodbuddy:cooking:${account.id}:${account.household.id}:${recipe.id}`} recipe={recipe} onReload={reload} />}
+      {account?.household && <AvailabilityPreview key={`${account.id}-${account.household.id}-${recipe.id}`}
+        storageKey={`foodbuddy:cooking:${account.id}:${account.household.id}:${recipe.id}`} recipe={recipe} onReload={reload}
+        people={people} onPeopleChange={setPeople} />}
+      <DishNutrition key={recipe.id} recipe={recipe} people={selectedPeople} onReload={reload}
+        onSaved={profile => setRecipe(current => current && ({ ...current, revision: profile.recipeRevision }))} />
     </div>
   );
 }

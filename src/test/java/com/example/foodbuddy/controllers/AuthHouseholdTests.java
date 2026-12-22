@@ -466,6 +466,114 @@ class AuthHouseholdTests {
     }
 
     @Test
+    void savesIncompleteAndCompleteDishMacrosScalesAndRequiresReconfirmation() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
+            owner.registerAndLogin(email("macro-owner"));
+            member.registerAndLogin(email("macro-member"));
+            outsider.registerAndLogin(email("macro-outsider"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Nutrition home", "timezone", "UTC")));
+            member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText()));
+            outsider.json("POST", "/api/households", Map.of("name", "Other home", "timezone", "UTC"));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            var lines = java.util.List.of(recipeLine(rice, "200"));
+            long id = body(owner.json("POST", "/api/recipes", recipeRequest("Rice", "2", lines, null))).get("id").asLong();
+            String recipePath = "/api/recipes/" + id;
+            String path = recipePath + "/macros";
+            assertThat(outsider.get(path).statusCode()).isEqualTo(404);
+            assertThat(outsider.json("PUT", path, macroRequest("20", "80", "12", 1)).statusCode()).isEqualTo(404);
+            JsonNode empty = body(owner.get(path));
+            assertThat(empty.get("complete").asBoolean()).isFalse();
+            assertThat(empty.get("base").get("protein").isNull()).isTrue();
+            assertThat(empty.get("people").asInt()).isEqualTo(2);
+            assertThat(owner.json("PUT", path, macroRequest("-1", "80", "12", 1)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("PUT", path, macroRequest("1.0001", "80", "12", 1)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("PUT", path, macroRequest("10000000000000", "80", "12", 1)).statusCode()).isEqualTo(400);
+            assertThat(owner.get(path + "?people=0").statusCode()).isEqualTo(400);
+            assertThat(owner.get(path + "?people=1.5").statusCode()).isEqualTo(400);
+            var saved = member.json("PUT", path, macroRequest("20", "80", "12", 1));
+            assertThat(saved.statusCode()).isEqualTo(200);
+            JsonNode complete = body(saved);
+            assertThat(complete.get("recipeRevision").asLong()).isEqualTo(2);
+            assertThat(complete.get("complete").asBoolean()).isTrue();
+            assertThat(complete.get("estimated").asBoolean()).isFalse();
+            JsonNode four = body(owner.get(path + "?people=4"));
+            assertThat(four.get("baseDisplay").get("protein").asText()).isEqualTo("20.0");
+            assertThat(four.get("perServing").get("protein").asText()).isEqualTo("10.0");
+            assertThat(four.get("perServing").get("carbohydrate").asText()).isEqualTo("40.0");
+            assertThat(four.get("perServing").get("fat").asText()).isEqualTo("6.0");
+            assertThat(four.get("selected").get("protein").asText()).isEqualTo("40.0");
+            assertThat(four.get("selected").get("carbohydrate").asText()).isEqualTo("160.0");
+            assertThat(four.get("selected").get("fat").asText()).isEqualTo("24.0");
+            assertThat(owner.json("PUT", path, macroRequest("21", "80", "12", 1)).statusCode()).isEqualTo(409);
+
+            JsonNode incomplete = body(owner.json("PUT", path, macroRequest("20", "80", null, 2)));
+            assertThat(incomplete.get("complete").asBoolean()).isFalse();
+            assertThat(incomplete.get("perServing").get("fat").isNull()).isTrue();
+            JsonNode zero = body(member.json("PUT", path, macroRequest("20", "80", "0", 3)));
+            assertThat(zero.get("complete").asBoolean()).isTrue();
+            assertThat(zero.get("base").get("fat").asText()).isEqualTo("0");
+            assertThat(zero.get("perServing").get("fat").asText()).isEqualTo("0.0");
+
+            assertThat(owner.json("PUT", recipePath, recipeRequest("Rice for four", "4", lines, 4L)).statusCode()).isEqualTo(200);
+            JsonNode stale = body(member.get(path + "?people=4"));
+            assertThat(stale.get("complete").asBoolean()).isFalse();
+            assertThat(stale.get("needsReview").asBoolean()).isTrue();
+            assertThat(stale.get("reviewedBaseServings").asInt()).isEqualTo(2);
+            assertThat(stale.get("base").get("protein").asText()).isEqualTo("20");
+            assertThat(stale.get("perServing").isNull()).isTrue();
+            assertThat(stale.get("selected").isNull()).isTrue();
+            JsonNode reviewed = body(member.json("PUT", path + "?people=8", macroRequest("40", "160", "0", 5)));
+            assertThat(reviewed.get("complete").asBoolean()).isTrue();
+            assertThat(reviewed.get("reviewedBaseServings").asInt()).isEqualTo(4);
+            assertThat(reviewed.get("selected").get("protein").asText()).isEqualTo("80.0");
+            assertThat(owner.json("PUT", recipePath, recipeRequest("More rice", "4",
+                    java.util.List.of(recipeLine(rice, "250")), 6L)).statusCode()).isEqualTo(200);
+            assertThat(body(owner.get(path)).get("needsReview").asBoolean()).isTrue();
+            assertThat(body(member.json("PUT", path, macroRequest("45", "170", "0", 7))).get("complete").asBoolean()).isTrue();
+            assertThat(owner.json("POST", recipePath + "/archive", Map.of("expectedRevision", 8)).statusCode()).isEqualTo(200);
+            assertThat(owner.json("PUT", path, macroRequest("50", "170", "0", 9)).statusCode()).isEqualTo(409);
+            assertThat(body(owner.get(path)).get("base").get("protein").asText()).isEqualTo("45");
+        }
+    }
+
+    @Test
+    void concurrentMacroEditsRejectAStaleRecipeRevision() throws Exception {
+        try (Client owner = new Client(); Client member = new Client()) {
+            owner.registerAndLogin(email("macro-concurrent-owner"));
+            member.registerAndLogin(email("macro-concurrent-member"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Concurrent macros", "timezone", "UTC")));
+            member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText()));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long id = body(owner.json("POST", "/api/recipes", recipeRequest("Rice", "2",
+                    java.util.List.of(recipeLine(rice, "200")), null))).get("id").asLong();
+            String path = "/api/recipes/" + id + "/macros";
+            var first = CompletableFuture.supplyAsync(() -> saveMacroFor(owner, path, "20"));
+            var second = CompletableFuture.supplyAsync(() -> saveMacroFor(member, path, "24"));
+            assertThat(java.util.List.of(first.join(), second.join())).containsExactlyInAnyOrder(200, 409);
+            JsonNode profile = body(owner.get(path));
+            assertThat(profile.get("recipeRevision").asLong()).isEqualTo(2);
+            assertThat(profile.get("base").get("protein").asText()).isIn("20", "24");
+        }
+    }
+
+    private int saveMacroFor(Client client, String path, String protein) {
+        try {
+            return client.json("PUT", path, macroRequest(protein, "80", "12", 1)).statusCode();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private Map<String, Object> macroRequest(String protein, String carbohydrate, String fat, long revision) {
+        Map<String, Object> request = new java.util.HashMap<>();
+        request.put("protein", protein);
+        request.put("carbohydrate", carbohydrate);
+        request.put("fat", fat);
+        request.put("expectedRevision", revision);
+        return request;
+    }
+
+    @Test
     void confirmsCookingAtomicallyAndReturnsOriginalReceiptOnRetry() throws Exception {
         try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
             owner.registerAndLogin(email("cook-owner"));
@@ -702,10 +810,14 @@ class AuthHouseholdTests {
             assertThat(body(owner.get("/api/ingredients")).size()).isEqualTo(2);
             String path = "/api/recipes/" + recipe.get("id").asLong();
             assertThat(body(owner.get(path)).get("macros").get("protein").asDouble()).isEqualTo(12.5);
+            JsonNode nutrition = body(owner.get(path + "/macros"));
+            assertThat(nutrition.get("estimated").asBoolean()).isTrue();
+            assertThat(nutrition.get("base").get("protein").asText()).isEqualTo("12.5");
             long peas = recipe.get("ingredients").get(1).get("ingredientId").asLong();
             assertThat(owner.json("PUT", path, recipeRequest("Rice and peas", "3",
                     java.util.List.of(recipeLine(rice, "200"), recipeLine(peas, "100")), 1L)).statusCode()).isEqualTo(200);
             assertThat(body(owner.get(path)).get("macros").get("needsReview").asBoolean()).isTrue();
+            assertThat(body(owner.get(path + "/macros")).get("selected").isNull()).isTrue();
         }
     }
 

@@ -59,6 +59,10 @@ public class Recipe {
         lines.add(new RecipeIngredient(this, ingredient, quantity));
     }
 
+    public void nutritionUpdated() {
+        revision++;
+    }
+
     public void archive() {
         archived = true;
         revision++;

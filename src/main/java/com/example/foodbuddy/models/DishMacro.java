@@ -28,14 +28,41 @@ public class DishMacro {
     @Column(nullable = false)
     private boolean needsReview;
 
-    public DishMacro(Recipe recipe, BigDecimal protein, BigDecimal carbohydrate, BigDecimal fat) {
+    // Nullable for profiles created before Slice 10, which were all Gemini estimates.
+    private Boolean estimated;
+    private Integer reviewedBaseServings;
+
+    public DishMacro(Recipe recipe, BigDecimal protein, BigDecimal carbohydrate, BigDecimal fat, boolean estimated) {
         this.recipe = recipe;
+        this.estimated = estimated;
+        review(protein, carbohydrate, fat);
+    }
+
+    public void review(BigDecimal protein, BigDecimal carbohydrate, BigDecimal fat) {
         this.protein = protein;
         this.carbohydrate = carbohydrate;
         this.fat = fat;
+        this.reviewedBaseServings = recipe.getBaseServings();
+        this.needsReview = false;
     }
 
     public void requireReview() {
+        if (!needsReview && reviewedBaseServings == null) {
+            reviewedBaseServings = recipe.getBaseServings();
+        }
         needsReview = true;
+    }
+
+    public boolean isEstimated() {
+        return estimated == null || estimated;
+    }
+
+    public Integer getReviewedBaseServings() {
+        if (reviewedBaseServings != null) return reviewedBaseServings;
+        return needsReview ? null : recipe.getBaseServings();
+    }
+
+    public boolean isComplete() {
+        return !needsReview && protein != null && carbohydrate != null && fat != null;
     }
 }
