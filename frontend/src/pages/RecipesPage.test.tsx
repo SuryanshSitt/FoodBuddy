@@ -6,6 +6,7 @@ import { RecipeEditor } from '../components/RecipeEditor';
 import { NewRecipePage, RecipeDetailPage } from './RecipeDetailPage';
 import { RecipesPage } from './RecipesPage';
 import { GenerateRecipePage } from './GenerateRecipePage';
+import { DiaryPage } from './DiaryPage';
 
 vi.mock('../components/AuthProvider', () => ({
   useAuth: () => ({ account: { id: 1, household: { id: 1 } } }),
@@ -23,6 +24,63 @@ afterEach(() => {
 });
 
 describe('recipe management', () => {
+  it('logs a personal portion through the recipe and opens the selected diary date', async () => {
+    const recipe: RecipeDetails = { id: 5, title: 'Rice', baseServings: 2, revision: 2, archived: false, instructions: null,
+      ingredients: [{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', quantity: '200' }] };
+    const entry = { id: 1, recipeId: 5, recipeRevision: 2, baseServings: 2, dishName: 'Rice',
+      portions: '1.5', consumptionDate: '2020-01-02', revision: 1,
+      snapshotBaseTotals: { protein: '20', carbohydrate: '80', fat: '12' },
+      perServing: { protein: '10.0', carbohydrate: '40.0', fat: '6.0' },
+      totals: { protein: '15.0', carbohydrate: '60.0', fat: '9.0' } };
+    const fetchMock = vi.fn().mockImplementation(async (path: string) => {
+      if (path === '/api/auth/csrf') return json({ token: 'token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/recipes/5') return json(recipe);
+      if (path.startsWith('/api/recipes/5/macros')) return json({
+        recipeId: 5, recipeRevision: 2, baseServings: 2, people: 2, reviewedBaseServings: 2,
+        complete: true, estimated: false, needsReview: false, base: entry.snapshotBaseTotals,
+        baseDisplay: { protein: '20.0', carbohydrate: '80.0', fat: '12.0' }, perServing: entry.perServing,
+        selected: { protein: '20.0', carbohydrate: '80.0', fat: '12.0' },
+      });
+      if (path === '/api/intake') return json(entry, 201);
+      if (path === '/api/intake?date=2020-01-02') return json({ date: entry.consumptionDate, entries: [entry], totals: entry.totals });
+      return json({ recipeId: 5, recipeRevision: 2, people: 2, baseServings: 2, asOfDate: '2026-12-22',
+        readyToCook: false, suggestedPeople: null, ingredients: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    // JSDOM does not implement native dialog methods.
+    const originalShow = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+    const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); },
+    });
+    const rendered = render(<MemoryRouter initialEntries={['/recipes/5']}><Routes>
+      <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+      <Route path="/diary" element={<DiaryPage />} />
+    </Routes></MemoryRouter>);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Log portion' }));
+      const dialog = screen.getByRole('dialog', { name: 'Log portion' });
+      fireEvent.change(within(dialog).getByLabelText('Portion (servings)'), { target: { value: '1.5' } });
+      fireEvent.change(within(dialog).getByLabelText('Consumption date'), { target: { value: '2020-01-02' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Log portion' }));
+      expect(await screen.findByRole('heading', { name: 'Diary' })).toBeInTheDocument();
+      expect(await screen.findByText('1.5 servings')).toBeInTheDocument();
+      expect(screen.getByLabelText('Diary date')).toHaveValue('2020-01-02');
+      expect(fetchMock).toHaveBeenCalledWith('/api/intake', expect.objectContaining({ method: 'POST',
+        body: JSON.stringify({ recipeId: 5, expectedRecipeRevision: 2, portions: '1.5', consumptionDate: '2020-01-02' }) }));
+      expect(fetchMock.mock.calls.some(([path]) => path.endsWith('/cook'))).toBe(false);
+    } finally {
+      rendered.unmount();
+      if (originalShow) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShow);
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+      if (originalClose) Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose);
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+    }
+  });
+
   it('saves unknown and zero macro values and scales nutrition using the cooking headcount', async () => {
     let recipe: RecipeDetails = { id: 3, title: 'Rice', baseServings: 2, revision: 1, archived: false, instructions: null,
       ingredients: [{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', quantity: '200' }] };
@@ -58,12 +116,14 @@ describe('recipe management', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save nutrition' }));
     expect(await screen.findByText('Nutrition saved.')).toBeInTheDocument();
     expect(await screen.findByText('Nutrition incomplete. Enter all three macros to enable portion logging.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log portion' })).toBeDisabled();
     expect(totals.fat).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit nutrition' }));
     expect(screen.getByLabelText('Fat (g)')).toHaveValue(null);
     fireEvent.change(screen.getByLabelText('Fat (g)'), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save nutrition' }));
     expect(await screen.findByText('Nutrition complete.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log portion' })).toBeEnabled();
     expect(totals.fat).toBe('0');
     fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '4' } });
     const selected = await screen.findByRole('row', { name: 'Selected (4 people) 40.0 g 160.0 g 0.0 g' });

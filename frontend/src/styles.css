@@ -296,6 +296,12 @@ input, select, textarea {
 .shortage-quantity { font-weight: 700; }
 .deduction-list { padding-left: var(--space-3); margin-top: var(--space-1); }
 .deduction-list li { padding: var(--space-1) 0; border: 0; overflow-wrap: anywhere; }
+.portion-dialog { width: min(440px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; margin: auto; }
+.portion-dialog:not([open]) { display: none; }
+.portion-dialog::backdrop { background: rgb(0 0 0 / 42%); }
+.nutrition-panel .panel-heading { flex-wrap: wrap; }
+.diary-date { max-width: 240px; }
+.diary-totals dd { font-weight: 600; }
 
 @media (max-width: 640px) {
   .recipe-line { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); }

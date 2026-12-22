@@ -7,6 +7,7 @@ interface Props {
   people: number | null;
   onSaved: (profile: MacroProfile) => void;
   onReload: () => void;
+  onLogPortion: (profile: MacroProfile) => void;
 }
 
 const nutrients = [
@@ -22,7 +23,7 @@ function NutritionRow({ label, totals }: { label: string; totals: MacroTotals | 
   </tr>;
 }
 
-export function DishNutrition({ recipe, people, onSaved, onReload }: Props) {
+export function DishNutrition({ recipe, people, onSaved, onReload, onLogPortion }: Props) {
   const [profile, setProfile] = useState<MacroProfile | null>(null);
   const [draft, setDraft] = useState<Record<keyof MacroTotals, string> | null>(null);
   const [editRevision, setEditRevision] = useState(0);
@@ -91,7 +92,11 @@ export function DishNutrition({ recipe, people, onSaved, onReload }: Props) {
       <div className="panel-heading">
         <h2>Dish nutrition</h2>
         {!recipe.archived && !draft && profile && !loading && !loadError && !stale && (
-          <button type="button" className="button secondary-button" onClick={edit}>{profile.needsReview ? 'Review nutrition' : 'Edit nutrition'}</button>
+          <div className="form-actions">
+            <button type="button" className="button secondary-button" onClick={edit}>{profile.needsReview ? 'Review nutrition' : 'Edit nutrition'}</button>
+            <button type="button" className="button" disabled={!profile.complete || profile.needsReview}
+              onClick={() => onLogPortion(profile)}>Log portion</button>
+          </div>
         )}
       </div>
       {feedback && <p role="status" className="form-success">{feedback}</p>}

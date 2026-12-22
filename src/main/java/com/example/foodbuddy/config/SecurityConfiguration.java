@@ -28,6 +28,7 @@ public class SecurityConfiguration {
                         .requestMatchers("/api/ingredients", "/api/ingredients/**").authenticated()
                         .requestMatchers("/api/stock", "/api/stock/**").authenticated()
                         .requestMatchers("/api/recipes", "/api/recipes/**").authenticated()
+                        .requestMatchers("/api/intake", "/api/intake/**").authenticated()
                         .anyRequest().denyAll())
                 .requestCache(cache -> cache.disable())
                 .formLogin(form -> form

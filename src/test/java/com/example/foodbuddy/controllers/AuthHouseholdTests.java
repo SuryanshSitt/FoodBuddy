@@ -466,6 +466,124 @@ class AuthHouseholdTests {
     }
 
     @Test
+    void logsPersonalPortionsFromReviewedNutritionAndPreservesTheirOriginalSnapshot() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client(); Client anonymous = new Client()) {
+            owner.registerAndLogin(email("diary-owner"));
+            member.registerAndLogin(email("diary-member"));
+            outsider.registerAndLogin(email("diary-outsider"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Diary home", "timezone", "UTC")));
+            member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText()));
+            outsider.json("POST", "/api/households", Map.of("name", "Other home", "timezone", "UTC"));
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            LocalDate yesterday = today.minusDays(1);
+            String day = "/api/intake?date=" + today;
+            assertThat(anonymous.get(day).statusCode()).isEqualTo(401);
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long batch = receiveBatch(owner, rice, "500", today, null);
+            var lines = java.util.List.of(recipeLine(rice, "200"));
+            long recipe = body(owner.json("POST", "/api/recipes", recipeRequest("Rice", "2", lines, null))).get("id").asLong();
+            String recipePath = "/api/recipes/" + recipe;
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 1, "1", today)).statusCode()).isEqualTo(409);
+            assertThat(owner.json("PUT", recipePath + "/macros", macroRequest("20", "80", "12", 1)).statusCode()).isEqualTo(200);
+            assertThat(owner.json("POST", recipePath + "/cook", cookRequest(4, 2, UUID.randomUUID().toString())).statusCode()).isEqualTo(200);
+            assertThat(body(owner.get(day)).get("entries").size()).isZero();
+            assertThat(body(member.get(day)).get("entries").size()).isZero();
+            verifyBalance(batch, "100", 2);
+            assertThat(outsider.json("POST", "/api/intake", intakeRequest(recipe, 2, "1", today)).statusCode()).isEqualTo(404);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 1, "1", today)).statusCode()).isEqualTo(409);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 2, "0", today)).statusCode()).isEqualTo(400);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 2, "-1", today)).statusCode()).isEqualTo(400);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 2, "0.0001", today)).statusCode()).isEqualTo(400);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 2, "1", today.plusDays(2))).statusCode()).isEqualTo(400);
+
+            var logged = member.json("POST", "/api/intake", intakeRequest(recipe, 2, "1.5", today));
+            assertThat(logged.statusCode()).isEqualTo(201);
+            JsonNode original = body(logged);
+            long entryId = original.get("id").asLong();
+            String entryPath = "/api/intake/" + entryId;
+            assertThat(original.get("dishName").asText()).isEqualTo("Rice");
+            assertThat(original.get("baseServings").asInt()).isEqualTo(2);
+            assertThat(original.get("snapshotBaseTotals").get("protein").asText()).isEqualTo("20");
+            assertThat(original.get("totals").get("protein").asText()).isEqualTo("15.0");
+            assertThat(original.get("totals").get("carbohydrate").asText()).isEqualTo("60.0");
+            assertThat(original.get("totals").get("fat").asText()).isEqualTo("9.0");
+            assertThat(body(member.get(day)).get("totals").get("protein").asText()).isEqualTo("15.0");
+            assertThat(body(owner.get(day)).get("entries").size()).isZero();
+            assertThat(body(outsider.get(day)).get("entries").size()).isZero();
+            assertThat(owner.json("PUT", entryPath, intakeCorrection("1", today, 1, "UTC")).statusCode()).isEqualTo(404);
+            assertThat(owner.json("DELETE", entryPath + "?expectedRevision=1", null).statusCode()).isEqualTo(404);
+            assertThat(outsider.json("DELETE", entryPath + "?expectedRevision=1", null).statusCode()).isEqualTo(404);
+
+            assertThat(owner.json("PUT", recipePath + "/macros", macroRequest("24", "80", "12", 2)).statusCode()).isEqualTo(200);
+            JsonNode newer = body(member.json("POST", "/api/intake", intakeRequest(recipe, 3, "1.5", today)));
+            assertThat(newer.get("totals").get("protein").asText()).isEqualTo("18.0");
+            assertThat(body(member.get(day)).get("totals").get("protein").asText()).isEqualTo("33.0");
+            assertThat(body(member.get(day)).get("entries").get(1)).isEqualTo(original);
+            assertThat(owner.json("PUT", recipePath, recipeRequest("Renamed rice", "3", lines, 3L)).statusCode()).isEqualTo(200);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 4, "1", today)).statusCode()).isEqualTo(409);
+            assertThat(owner.json("PUT", recipePath + "/macros", macroRequest("36", "120", "18", 4)).statusCode()).isEqualTo(200);
+            assertThat(owner.json("POST", recipePath + "/archive", Map.of("expectedRevision", 5)).statusCode()).isEqualTo(200);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 6, "1", today)).statusCode()).isEqualTo(409);
+
+            assertThat(member.json("PUT", entryPath, intakeCorrection("1", today.plusDays(2), 1, "UTC")).statusCode()).isEqualTo(400);
+            JsonNode corrected = body(member.json("PUT", entryPath, intakeCorrection("1", today, 1, "UTC")));
+            assertThat(corrected.get("dishName").asText()).isEqualTo("Rice");
+            assertThat(corrected.get("baseServings").asInt()).isEqualTo(2);
+            assertThat(corrected.get("totals").get("protein").asText()).isEqualTo("10.0");
+            assertThat(corrected.get("totals").get("carbohydrate").asText()).isEqualTo("40.0");
+            assertThat(corrected.get("totals").get("fat").asText()).isEqualTo("6.0");
+            assertThat(body(member.get(day)).get("totals").get("protein").asText()).isEqualTo("28.0");
+            assertThat(member.json("PUT", entryPath, intakeCorrection("2", today, 1, "UTC")).statusCode()).isEqualTo(409);
+            assertThat(member.json("PUT", entryPath, intakeCorrection("1", yesterday, 2, "UTC")).statusCode()).isEqualTo(200);
+            assertThat(body(member.get(day)).get("totals").get("protein").asText()).isEqualTo("18.0");
+            assertThat(body(member.get("/api/intake?date=" + yesterday)).get("totals").get("protein").asText()).isEqualTo("10.0");
+            assertThat(member.json("DELETE", entryPath + "?expectedRevision=2", null).statusCode()).isEqualTo(409);
+            assertThat(member.json("DELETE", entryPath + "?expectedRevision=3", null).statusCode()).isEqualTo(204);
+            assertThat(body(member.get("/api/intake?date=" + yesterday)).get("totals").get("protein").asText()).isEqualTo("0.0");
+
+            assertThat(member.json("DELETE", "/api/households/" + household.get("id").asLong() + "/membership", null).statusCode()).isEqualTo(204);
+            assertThat(body(member.get(day)).get("entries").size()).isEqualTo(1);
+            assertThat(member.json("POST", "/api/intake", intakeRequest(recipe, 6, "1", today)).statusCode()).isEqualTo(403);
+            long newerId = newer.get("id").asLong();
+            assertThat(member.json("PUT", "/api/intake/" + newerId, intakeCorrection("1", yesterday, 1, "UTC")).statusCode()).isEqualTo(200);
+            assertThat(body(member.get(day)).get("entries").size()).isZero();
+            assertThat(body(member.get("/api/intake?date=" + yesterday)).get("totals").get("protein").asText()).isEqualTo("12.0");
+            verifyBalance(batch, "100", 2);
+        }
+    }
+
+    @Test
+    void sumsExactSnapshotFractionsBeforeDisplayingDailyTotals() throws Exception {
+        try (Client owner = new Client()) {
+            owner.registerAndLogin(email("diary-precision"));
+            owner.json("POST", "/api/households", Map.of("name", "Precision home", "timezone", "UTC"));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long recipe = body(owner.json("POST", "/api/recipes", recipeRequest("Rice", "3",
+                    java.util.List.of(recipeLine(rice, "100")), null))).get("id").asLong();
+            assertThat(owner.json("PUT", "/api/recipes/" + recipe + "/macros", macroRequest("0.05", "1", "0", 1)).statusCode()).isEqualTo(200);
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            for (int count = 0; count < 3; count++) {
+                var response = owner.json("POST", "/api/intake", intakeRequest(recipe, 2, "1", today));
+                assertThat(response.statusCode()).isEqualTo(201);
+                assertThat(body(response).get("totals").get("protein").asText()).isEqualTo("0.0");
+                assertThat(body(response).get("totals").get("carbohydrate").asText()).isEqualTo("0.3");
+            }
+            JsonNode diary = body(owner.get("/api/intake?date=" + today));
+            assertThat(diary.get("totals").get("protein").asText()).isEqualTo("0.1");
+            assertThat(diary.get("totals").get("carbohydrate").asText()).isEqualTo("1.0");
+            assertThat(diary.get("totals").get("fat").asText()).isEqualTo("0.0");
+        }
+    }
+
+    private Map<String, Object> intakeRequest(long recipeId, long revision, String portions, LocalDate date) {
+        return Map.of("recipeId", recipeId, "expectedRecipeRevision", revision, "portions", portions, "consumptionDate", date.toString());
+    }
+
+    private Map<String, Object> intakeCorrection(String portions, LocalDate date, long revision, String timezone) {
+        return Map.of("portions", portions, "consumptionDate", date.toString(), "expectedRevision", revision, "timezone", timezone);
+    }
+
+    @Test
     void savesIncompleteAndCompleteDishMacrosScalesAndRequiresReconfirmation() throws Exception {
         try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
             owner.registerAndLogin(email("macro-owner"));

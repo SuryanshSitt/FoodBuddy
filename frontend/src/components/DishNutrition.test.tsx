@@ -19,10 +19,11 @@ it('preserves estimates in the editor, hides stale scaling and keeps a rejected 
     return new Response(JSON.stringify(profile));
   });
   vi.stubGlobal('fetch', fetchMock);
-  render(<DishNutrition recipe={recipe} people={4} onSaved={vi.fn()} onReload={vi.fn()} />);
+  render(<DishNutrition recipe={recipe} people={4} onSaved={vi.fn()} onReload={vi.fn()} onLogPortion={vi.fn()} />);
   expect(await screen.findByText('Previous totals (2 servings)')).toBeInTheDocument();
   expect(screen.queryByText('One serving')).not.toBeInTheDocument();
   expect(screen.queryByText('Selected (4 people)')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Log portion' })).toBeDisabled();
   expect(screen.getByText('Originally estimated by Gemini. Review the values against your ingredients.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Review nutrition' }));
   expect(screen.getByLabelText('Protein (g)')).toHaveValue(20.125);

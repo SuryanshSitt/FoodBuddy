@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { apiRequest, ApiError, describeApiError } from '../api/client';
 import { ingredientUnitLabels } from '../api/ingredients';
-import type { RecipeDetails } from '../api/recipes';
+import type { MacroProfile, RecipeDetails } from '../api/recipes';
 import { RecipeEditor } from '../components/RecipeEditor';
 import { AvailabilityPreview } from '../components/AvailabilityPreview';
 import { useAuth } from '../components/AuthProvider';
 import { DishNutrition } from '../components/DishNutrition';
+import { LogPortionDialog } from '../components/LogPortionDialog';
+import { localCalendarDate } from '../utils/localDate';
 
 export function NewRecipePage() {
   const navigate = useNavigate();
@@ -15,9 +17,11 @@ export function NewRecipePage() {
 
 export function RecipeDetailPage() {
   const { account } = useAuth();
+  const navigate = useNavigate();
   const { id } = useParams();
   const [recipe, setRecipe] = useState<RecipeDetails | null>(null);
   const [people, setPeople] = useState('');
+  const [logging, setLogging] = useState<MacroProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -33,6 +37,7 @@ export function RecipeDetailPage() {
     setConflict(false);
     setEditing(false);
     setFeedback(null);
+    setLogging(null);
     setRecipe(null);
     apiRequest<RecipeDetails>(`/api/recipes/${id}`, { signal: controller.signal })
       .then(value => {
@@ -112,7 +117,14 @@ export function RecipeDetailPage() {
         storageKey={`foodbuddy:cooking:${account.id}:${account.household.id}:${recipe.id}`} recipe={recipe} onReload={reload}
         people={people} onPeopleChange={setPeople} />}
       <DishNutrition key={recipe.id} recipe={recipe} people={selectedPeople} onReload={reload}
-        onSaved={profile => setRecipe(current => current && ({ ...current, revision: profile.recipeRevision }))} />
+        onSaved={profile => setRecipe(current => current && ({ ...current, revision: profile.recipeRevision }))}
+        onLogPortion={setLogging} />
+      {logging && account?.household && <LogPortionDialog title={recipe.title} profile={logging}
+        today={localCalendarDate(account.household.timezone)} onCancel={() => setLogging(null)}
+        onReload={reload} onLogged={entry => {
+          setLogging(null);
+          navigate(`/diary?date=${entry.consumptionDate}`);
+        }} />}
     </div>
   );
 }
