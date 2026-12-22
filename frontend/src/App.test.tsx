@@ -63,6 +63,8 @@ describe('application shell', () => {
       if (path === '/api/auth/login') { authenticated = true; return new Response(null, { status: 204 }); }
       if (path === '/api/households') { householdCreated = true; return jsonResponse(details, 201); }
       if (path === '/api/households/1') return jsonResponse(details);
+      if (path.startsWith('/api/profiles/me')) return jsonResponse({ id: 1, email: signedInAccount.email,
+        today: '2026-12-22', date: '2026-12-22', goals: null, goalHistory: [] });
       throw new Error(`Unexpected request: ${path}`);
     });
     vi.stubGlobal('fetch', fetchMock);

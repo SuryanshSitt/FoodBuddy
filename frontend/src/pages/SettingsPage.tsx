@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Account, HouseholdDetails } from '../api/account';
 import { apiRequest, describeApiError } from '../api/client';
 import { useAuth } from '../components/AuthProvider';
+import { useSearchParams } from 'react-router';
+import { NutrientGoalsPanel } from '../components/NutrientGoalsPanel';
 
 function HouseholdSetup() {
   const { refresh } = useAuth();
@@ -181,6 +183,7 @@ function HouseholdPanel({ account }: { account: Account }) {
 
 export function SettingsPage() {
   const { account, signOut } = useAuth();
+  const [params] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -194,6 +197,7 @@ export function SettingsPage() {
     <div className="settings-page">
       <h1>Settings</h1>
       {account.household ? <HouseholdPanel key={account.household.id} account={account} /> : <HouseholdSetup />}
+      <NutrientGoalsPanel key={account.id} account={account} requestedDate={params.get('goalDate')} />
       <section className="settings-panel narrow-panel">
         <h2>Account</h2>
         <p className="account-email">{account.email}</p>

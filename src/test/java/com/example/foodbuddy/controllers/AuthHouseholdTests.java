@@ -466,6 +466,103 @@ class AuthHouseholdTests {
     }
 
     @Test
+    void managesPrivateEffectiveDatedGoalsAndCalculatesDailyProgress() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client personal = new Client(); Client anonymous = new Client()) {
+            owner.registerAndLogin(email("goal-owner"));
+            member.registerAndLogin(email("goal-member"));
+            personal.registerAndLogin(email("goal-personal"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Goal home", "timezone", "UTC")));
+            member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText()));
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            LocalDate tomorrow = today.plusDays(1);
+            LocalDate yesterday = today.minusDays(1);
+            String profilePath = "/api/profiles/me";
+            String goalsPath = profilePath + "/nutrient-goals";
+            String diaryPath = "/api/intake?date=" + today;
+            assertThat(anonymous.get(profilePath).statusCode()).isEqualTo(401);
+            assertThat(body(owner.get(profilePath)).get("goals").isNull()).isTrue();
+            assertThat(body(owner.get(diaryPath)).get("progress").get("protein").get("status").asText()).isEqualTo("UNSET");
+            assertThat(owner.json("PUT", goalsPath, goalRequest(yesterday, "60", "200", "50")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("PUT", goalsPath, goalRequest(today, "0", "200", "50")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("PUT", goalsPath, goalRequest(today, "-1", "200", "50")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("PUT", goalsPath, goalRequest(today, "0.0001", "200", "50")).statusCode()).isEqualTo(400);
+            assertThat(owner.json("PUT", goalsPath, goalRequest(today, "10000000000000", "200", "50")).statusCode()).isEqualTo(400);
+            assertThat(owner.send("PUT", goalsPath, mapper.writeValueAsString(goalRequest(today, "60", "200", "50")),
+                    "application/json", false).statusCode()).isEqualTo(403);
+            var saved = owner.json("PUT", goalsPath, goalRequest(today, "60", "200", "50"));
+            assertThat(saved.statusCode()).isEqualTo(200);
+            JsonNode profile = body(saved);
+            assertThat(profile.get("goals").get("effectiveDate").asText()).isEqualTo(today.toString());
+            assertThat(profile.get("goals").get("targets").get("protein").asText()).isEqualTo("60");
+            assertThat(profile.get("goals").get("targets").get("carbohydrate").asText()).isEqualTo("200");
+            assertThat(profile.get("goals").get("targets").get("fat").asText()).isEqualTo("50");
+            assertThat(profile.get("goalHistory").size()).isEqualTo(1);
+            assertThat(body(member.get(profilePath)).get("goals").isNull()).isTrue();
+            assertThat(personal.json("PUT", goalsPath, goalRequest(today, "12", null, null)).statusCode()).isEqualTo(200);
+            assertThat(body(personal.get(profilePath + "?timezone=UTC")).get("goals").get("targets").get("protein").asText()).isEqualTo("12");
+            assertThat(body(owner.get(profilePath)).get("goals").get("targets").get("protein").asText()).isEqualTo("60");
+            assertThat(body(owner.get(profilePath + "?date=" + yesterday)).get("goals").isNull()).isTrue();
+
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long recipe = body(owner.json("POST", "/api/recipes", recipeRequest("Rice", "2",
+                    java.util.List.of(recipeLine(rice, "200")), null))).get("id").asLong();
+            assertThat(owner.json("PUT", "/api/recipes/" + recipe + "/macros", macroRequest("20", "80", "12", 1)).statusCode()).isEqualTo(200);
+            long entry = body(owner.json("POST", "/api/intake", intakeRequest(recipe, 2, "1.5", today))).get("id").asLong();
+            JsonNode progress = body(owner.get(diaryPath)).get("progress");
+            assertThat(progress.get("effectiveDate").asText()).isEqualTo(today.toString());
+            assertThat(progress.get("protein").get("consumed").asText()).isEqualTo("15.0");
+            assertThat(progress.get("protein").get("remaining").asText()).isEqualTo("45.0");
+            assertThat(progress.get("protein").get("percentage").asText()).isEqualTo("25.0");
+            assertThat(progress.get("carbohydrate").get("remaining").asText()).isEqualTo("140.0");
+            assertThat(progress.get("fat").get("remaining").asText()).isEqualTo("41.0");
+            assertThat(body(member.get(diaryPath)).get("progress").get("protein").get("status").asText()).isEqualTo("UNSET");
+
+            long extra = body(owner.json("POST", "/api/intake", intakeRequest(recipe, 2, "5", today))).get("id").asLong();
+            JsonNode updated = body(owner.json("PUT", goalsPath, goalRequest(today, "60", "200", null)));
+            assertThat(updated.get("goalHistory").size()).isEqualTo(1);
+            JsonNode exceeded = body(owner.get(diaryPath)).get("progress");
+            assertThat(exceeded.get("protein").get("consumed").asText()).isEqualTo("65.0");
+            assertThat(exceeded.get("protein").get("above").asText()).isEqualTo("5.0");
+            assertThat(exceeded.get("protein").get("status").asText()).isEqualTo("EXCEEDED");
+            assertThat(exceeded.get("protein").get("percentage").asText()).isEqualTo("108.3");
+            assertThat(exceeded.get("fat").get("consumed").asText()).isEqualTo("39.0");
+            assertThat(exceeded.get("fat").get("target").isNull()).isTrue();
+            assertThat(exceeded.get("fat").get("percentage").isNull()).isTrue();
+            assertThat(exceeded.get("fat").get("status").asText()).isEqualTo("UNSET");
+
+            JsonNode scheduled = body(owner.json("PUT", goalsPath, goalRequest(tomorrow, "70", "200", null)));
+            assertThat(scheduled.get("goalHistory").size()).isEqualTo(2);
+            assertThat(scheduled.get("goals").get("targets").get("protein").asText()).isEqualTo("60");
+            assertThat(body(owner.get(profilePath + "?date=" + tomorrow)).get("goals").get("targets").get("protein").asText()).isEqualTo("70");
+            JsonNode future = body(owner.get("/api/intake?date=" + tomorrow)).get("progress");
+            assertThat(future.get("effectiveDate").asText()).isEqualTo(tomorrow.toString());
+            assertThat(future.get("protein").get("consumed").asText()).isEqualTo("0.0");
+            assertThat(future.get("protein").get("remaining").asText()).isEqualTo("70.0");
+            assertThat(body(owner.get(diaryPath)).get("progress").get("protein").get("target").asText()).isEqualTo("60");
+            assertThat(owner.json("PUT", goalsPath, goalRequest(today, "60", "210", null)).statusCode()).isEqualTo(200);
+            assertThat(body(owner.get(profilePath + "?date=" + tomorrow)).get("goals").get("targets").get("carbohydrate").asText()).isEqualTo("200");
+            assertThat(body(owner.get(profilePath)).get("goalHistory").size()).isEqualTo(2);
+
+            assertThat(owner.json("PUT", "/api/intake/" + entry, intakeCorrection("1", today, 1, "UTC")).statusCode()).isEqualTo(200);
+            JsonNode reached = body(owner.get(diaryPath)).get("progress").get("protein");
+            assertThat(reached.get("status").asText()).isEqualTo("MET");
+            assertThat(reached.get("percentage").asText()).isEqualTo("100.0");
+            assertThat(owner.json("DELETE", "/api/intake/" + extra + "?expectedRevision=1", null).statusCode()).isEqualTo(204);
+            assertThat(body(owner.get(diaryPath)).get("progress").get("protein").get("remaining").asText()).isEqualTo("50.0");
+        }
+    }
+
+    private Map<String, Object> goalRequest(LocalDate date, String protein, String carbohydrate, String fat) {
+        Map<String, Object> request = new java.util.HashMap<>();
+        request.put("effectiveDate", date.toString());
+        request.put("protein", protein);
+        request.put("carbohydrate", carbohydrate);
+        request.put("fat", fat);
+        request.put("timezone", "UTC");
+        return request;
+    }
+
+    @Test
     void logsPersonalPortionsFromReviewedNutritionAndPreservesTheirOriginalSnapshot() throws Exception {
         try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client(); Client anonymous = new Client()) {
             owner.registerAndLogin(email("diary-owner"));

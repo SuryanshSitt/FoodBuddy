@@ -1,3 +1,5 @@
+import type { DailyGoalProgress } from './goals';
+
 export interface IntakeTotals {
   protein: string;
   carbohydrate: string;
@@ -22,4 +24,5 @@ export interface IntakeDay {
   date: string;
   entries: IntakeEntry[];
   totals: IntakeTotals;
+  progress: DailyGoalProgress;
 }

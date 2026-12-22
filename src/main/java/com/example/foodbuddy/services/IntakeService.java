@@ -22,15 +22,17 @@ public class IntakeService {
     private final RecipeRepository recipes;
     private final DishMacroRepository macros;
     private final IntakeEntryRepository entries;
+    private final NutrientGoalService goals;
 
     public IntakeService(HouseholdService households, HouseholdMemberRepository members, ProfileRepository profiles,
-                         RecipeRepository recipes, DishMacroRepository macros, IntakeEntryRepository entries) {
+                         RecipeRepository recipes, DishMacroRepository macros, IntakeEntryRepository entries, NutrientGoalService goals) {
         this.households = households;
         this.members = members;
         this.profiles = profiles;
         this.recipes = recipes;
         this.macros = macros;
         this.entries = entries;
+        this.goals = goals;
     }
 
     @Transactional
@@ -60,7 +62,7 @@ public class IntakeService {
             daily = daily.add(consumed);
             details.add(details(entry, consumed));
         }
-        return new IntakeDtos.Day(date, details, daily.display());
+        return new IntakeDtos.Day(date, details, daily.display(), goals.progress(profile.getId(), date, daily));
     }
 
     @Transactional

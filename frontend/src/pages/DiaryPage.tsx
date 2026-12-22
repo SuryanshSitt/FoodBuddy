@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { apiRequest, ApiError, describeApiError } from '../api/client';
 import type { IntakeDay, IntakeEntry, IntakeTotals } from '../api/intake';
+import type { DailyGoalProgress, NutrientProgress } from '../api/goals';
 import { useAuth } from '../components/AuthProvider';
 import { browserTimezone, localCalendarDate } from '../utils/localDate';
 
@@ -11,6 +12,38 @@ function NutrientTotals({ totals }: { totals: IntakeTotals }) {
     <div><dt>Carbohydrate</dt><dd>{totals.carbohydrate} g</dd></div>
     <div><dt>Fat</dt><dd>{totals.fat} g</dd></div>
   </dl>;
+}
+
+function GoalProgress({ label, value }: { label: string; value: NutrientProgress }) {
+  const configured = value.status !== 'UNSET';
+  return (
+    <div className="nutrient-progress">
+      <h3>{label}</h3>
+      <strong>{configured ? `${value.consumed} of ${value.target} g` : `${value.consumed} g`}</strong>
+      {configured ? <>
+        <progress aria-label={`${label} goal progress`} max={100} value={Math.min(100, Number(value.percentage))} />
+        <p className="field-hint">{value.percentage}% of goal</p>
+        <p className={value.status === 'EXCEEDED' ? 'form-error' : 'field-hint'}>
+          {value.status === 'MET' ? 'Goal reached'
+            : value.status === 'EXCEEDED' ? `${value.above === '0.0' ? 'Less than 0.1' : value.above} g above goal`
+            : `${value.remaining === '0.0' ? 'Less than 0.1' : value.remaining} g remaining`}
+        </p>
+      </> : <p className="field-hint">No goal set</p>}
+    </div>
+  );
+}
+
+function DailyProgress({ progress }: { progress: DailyGoalProgress }) {
+  return (
+    <>
+      {progress.effectiveDate && <p className="field-hint">Goals effective {progress.effectiveDate}</p>}
+      <div className="goal-progress-grid">
+        <GoalProgress label="Protein" value={progress.protein} />
+        <GoalProgress label="Carbohydrate" value={progress.carbohydrate} />
+        <GoalProgress label="Fat" value={progress.fat} />
+      </div>
+    </>
+  );
 }
 
 export function DiaryPage() {
@@ -108,7 +141,12 @@ export function DiaryPage() {
           disabled={busy} onChange={event => changeDate(event.target.value)} /></label></div>
         {loading ? <p role="status">Loading diary…</p>
           : loadError ? <><p role="alert" className="form-error">{loadError}</p><button className="button secondary-button" onClick={refresh}>Try again</button></>
-          : day && <NutrientTotals totals={day.totals} />}
+          : day && <>
+            <DailyProgress progress={day.progress} />
+            <Link className="button secondary-button button-link" to={`/settings?goalDate=${encodeURIComponent(date)}#daily-goals`}>
+              {day.progress.protein.target !== null || day.progress.carbohydrate.target !== null || day.progress.fat.target !== null ? 'Edit goals' : 'Set goals'}
+            </Link>
+          </>}
       </section>
       {feedback && <p role="status" className="form-success">{feedback}</p>}
       {error && <p role="alert" className="form-error">{error}</p>}

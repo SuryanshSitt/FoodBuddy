@@ -28,5 +28,5 @@ public final class IntakeDtos {
                         LocalDate consumptionDate, long revision, MacroDtos.Totals snapshotBaseTotals,
                         MacroDtos.Totals perServing, MacroDtos.Totals totals) {}
 
-    public record Day(LocalDate date, List<Entry> entries, MacroDtos.Totals totals) {}
+    public record Day(LocalDate date, List<Entry> entries, MacroDtos.Totals totals, GoalDtos.Progress progress) {}
 }

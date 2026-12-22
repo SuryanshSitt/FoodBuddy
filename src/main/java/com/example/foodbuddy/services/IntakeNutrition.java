@@ -1,7 +1,9 @@
 package com.example.foodbuddy.services;
 
 import com.example.foodbuddy.dto.MacroDtos;
+import com.example.foodbuddy.dto.GoalDtos;
 import com.example.foodbuddy.models.IntakeEntry;
+import com.example.foodbuddy.models.NutrientGoal;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
@@ -39,6 +41,31 @@ record IntakeNutrition(BigInteger protein, BigInteger carbohydrate, BigInteger f
 
     MacroDtos.Totals display() {
         return new MacroDtos.Totals(display(protein), display(carbohydrate), display(fat));
+    }
+
+    GoalDtos.Progress progress(NutrientGoal goal) {
+        return new GoalDtos.Progress(goal == null ? null : goal.getEffectiveDate(),
+                progress(protein, goal == null ? null : goal.getProtein()),
+                progress(carbohydrate, goal == null ? null : goal.getCarbohydrate()),
+                progress(fat, goal == null ? null : goal.getFat()));
+    }
+
+    private GoalDtos.NutrientProgress progress(BigInteger numerator, BigDecimal target) {
+        String consumed = display(numerator);
+        if (target == null) {
+            return new GoalDtos.NutrientProgress(consumed, null, null, null, null, GoalDtos.Status.UNSET);
+        }
+        BigDecimal divisor = new BigDecimal(denominator);
+        BigDecimal exactNumerator = new BigDecimal(numerator);
+        BigDecimal targetNumerator = target.multiply(divisor);
+        BigDecimal difference = targetNumerator.subtract(exactNumerator);
+        GoalDtos.Status status = difference.signum() > 0 ? GoalDtos.Status.REMAINING
+                : difference.signum() < 0 ? GoalDtos.Status.EXCEEDED : GoalDtos.Status.MET;
+        String percentage = exactNumerator.multiply(BigDecimal.valueOf(100))
+                .divide(targetNumerator, 1, RoundingMode.HALF_UP).toPlainString();
+        String remaining = difference.max(BigDecimal.ZERO).divide(divisor, 1, RoundingMode.HALF_UP).toPlainString();
+        String above = difference.negate().max(BigDecimal.ZERO).divide(divisor, 1, RoundingMode.HALF_UP).toPlainString();
+        return new GoalDtos.NutrientProgress(consumed, target.stripTrailingZeros().toPlainString(), percentage, remaining, above, status);
     }
 
     private String display(BigInteger numerator) {

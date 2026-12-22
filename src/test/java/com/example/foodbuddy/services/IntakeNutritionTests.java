@@ -2,6 +2,7 @@ package com.example.foodbuddy.services;
 
 import com.example.foodbuddy.models.DishMacro;
 import com.example.foodbuddy.models.IntakeEntry;
+import com.example.foodbuddy.models.NutrientGoal;
 import com.example.foodbuddy.models.Recipe;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
@@ -23,5 +24,13 @@ class IntakeNutritionTests {
         assertThat(second.display().protein()).isEqualTo("0.0");
         assertThat(first.add(second).display().protein()).isEqualTo("0.1");
         assertThat(first.add(second).display().carbohydrate()).isEqualTo("0.5");
+        NutrientGoal goal = new NutrientGoal(null, LocalDate.of(2026, 12, 22), new BigDecimal("0.04"),
+                new BigDecimal("0.5"), null);
+        var progress = first.add(second).progress(goal);
+        assertThat(progress.protein().consumed()).isEqualTo("0.1");
+        assertThat(progress.protein().percentage()).isEqualTo("125.0");
+        assertThat(progress.protein().status()).isEqualTo(com.example.foodbuddy.dto.GoalDtos.Status.EXCEEDED);
+        assertThat(progress.carbohydrate().status()).isEqualTo(com.example.foodbuddy.dto.GoalDtos.Status.MET);
+        assertThat(progress.fat().percentage()).isNull();
     }
 }

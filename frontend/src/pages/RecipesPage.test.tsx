@@ -42,7 +42,10 @@ describe('recipe management', () => {
         selected: { protein: '20.0', carbohydrate: '80.0', fat: '12.0' },
       });
       if (path === '/api/intake') return json(entry, 201);
-      if (path === '/api/intake?date=2020-01-02') return json({ date: entry.consumptionDate, entries: [entry], totals: entry.totals });
+      if (path === '/api/intake?date=2020-01-02') return json({ date: entry.consumptionDate, entries: [entry], totals: entry.totals,
+        progress: { effectiveDate: null, ...Object.fromEntries(Object.entries(entry.totals).map(([key, consumed]) => [
+          key, { consumed, target: null, percentage: null, remaining: null, above: null, status: 'UNSET' },
+        ])) } });
       return json({ recipeId: 5, recipeRevision: 2, people: 2, baseServings: 2, asOfDate: '2026-12-22',
         readyToCook: false, suggestedPeople: null, ingredients: [] });
     });
