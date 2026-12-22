@@ -21,6 +21,7 @@ The proposal and implementation plan define the requirements. The user's attache
 | Allocation | Use earliest expiry, then batch ID. Undated batches come last. |
 | History | Archive used ingredients, recipes and batches. Preserve referenced history. |
 | Cooking | Preview without changing stock. Confirm atomically, recalculate with current balances, lock ingredients consistently, check recipe revision and handle request retries. |
+| Cooking request safety | Acquire the household row lock before request-key lookup and reservation, then lock the recipe and affected ingredients in ascending ID order. Reserve the unique household/request key and write the receipt in the same transaction. Identical retries return the original receipt. Keep pending request keys, servings and revision in browser session storage until the result is known. Widen decimal columns only for aggregate cooking receipt totals so valid stock spread across many batches remains supported. |
 | Diary snapshot | Store recipe ID, dish name, original base servings, portion quantity and per-serving macro values. Historical entries retain their snapshot when a recipe changes. |
 | Incomplete nutrition | An incomplete macro profile blocks portion logging. An explicit zero is valid. This corrects the conflicting wording in the plan. |
 | Recipe serving changes | When base servings change, require completion or reconfirmation of the macro profile. |

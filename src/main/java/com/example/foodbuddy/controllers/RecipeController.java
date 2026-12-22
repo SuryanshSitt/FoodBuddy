@@ -3,9 +3,11 @@ package com.example.foodbuddy.controllers;
 import com.example.foodbuddy.dto.RecipeDtos;
 import com.example.foodbuddy.dto.GeneratedRecipeDtos;
 import com.example.foodbuddy.dto.AvailabilityDtos;
+import com.example.foodbuddy.dto.CookingDtos;
 import com.example.foodbuddy.integrations.gemini.GeminiRecipeClient;
 import com.example.foodbuddy.services.RecipeService;
 import com.example.foodbuddy.services.AvailabilityService;
+import com.example.foodbuddy.services.CookingService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -18,11 +20,18 @@ public class RecipeController {
     private final RecipeService recipes;
     private final GeminiRecipeClient gemini;
     private final AvailabilityService availability;
+    private final CookingService cooking;
 
-    public RecipeController(RecipeService recipes, GeminiRecipeClient gemini, AvailabilityService availability) {
+    public RecipeController(RecipeService recipes, GeminiRecipeClient gemini, AvailabilityService availability, CookingService cooking) {
         this.recipes = recipes;
         this.gemini = gemini;
         this.availability = availability;
+        this.cooking = cooking;
+    }
+
+    @PostMapping("/{id}/cook")
+    public CookingDtos.Receipt cook(Principal principal, @PathVariable Long id, @Valid @RequestBody CookingDtos.Request request) {
+        return cooking.cook(principal.getName(), id, request);
     }
 
     @GetMapping("/{id}/availability")

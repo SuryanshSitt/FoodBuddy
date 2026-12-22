@@ -12,6 +12,9 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     @EntityGraph(attributePaths = "actor")
     List<StockMovement> findAllByBatch_Id(Long batchId);
 
+    @EntityGraph(attributePaths = {"batch", "batch.ingredient"})
+    List<StockMovement> findAllByCookingSession_IdOrderByIdAsc(Long sessionId);
+
     @EntityGraph(attributePaths = {"actor", "batch", "batch.ingredient"})
     Page<StockMovement> findAllByBatch_Ingredient_Household_IdOrderByCreatedAtDescIdDesc(Long householdId, Pageable pageable);
 }

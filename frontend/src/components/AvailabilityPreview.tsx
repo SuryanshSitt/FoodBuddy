@@ -1,15 +1,34 @@
 import { useEffect, useState } from 'react';
-import { apiRequest, describeApiError } from '../api/client';
+import { apiRequest, ApiError, describeApiError } from '../api/client';
 import { ingredientUnitLabels } from '../api/ingredients';
-import type { RecipeAvailability, RecipeDetails } from '../api/recipes';
+import type { CookingReceipt, CookingRequest, RecipeAvailability, RecipeDetails } from '../api/recipes';
 
 interface Props {
   recipe: RecipeDetails;
   onReload: () => void;
+  storageKey: string;
 }
 
-export function AvailabilityPreview({ recipe, onReload }: Props) {
-  const [people, setPeople] = useState(String(recipe.baseServings));
+function readPending(storageKey: string): CookingRequest | null {
+  try {
+    const saved = sessionStorage.getItem(storageKey);
+    if (!saved) return null;
+    const request = JSON.parse(saved) as CookingRequest;
+    if (Number.isInteger(request.people) && request.people > 0 && request.people <= 2147483647
+      && Number.isSafeInteger(request.expectedRevision) && request.expectedRevision > 0
+      && typeof request.requestKey === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(request.requestKey)) return request;
+  } catch {
+    // A new confirmation requires working session storage.
+  }
+  return null;
+}
+
+export function AvailabilityPreview({ recipe, onReload, storageKey }: Props) {
+  const [pending, setPending] = useState<CookingRequest | null>(() => readPending(storageKey));
+  const [people, setPeople] = useState(String(pending?.people ?? recipe.baseServings));
+  const [receipt, setReceipt] = useState<CookingReceipt | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [preview, setPreview] = useState<RecipeAvailability | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +39,7 @@ export function AvailabilityPreview({ recipe, onReload }: Props) {
   useEffect(() => {
     setPreview(null);
     setError(null);
-    if (!valid) {
+    if (!valid || pending || recipe.archived) {
       setLoading(false);
       return;
     }
@@ -36,9 +55,94 @@ export function AvailabilityPreview({ recipe, onReload }: Props) {
       .catch(reason => { if (!controller.signal.aborted) setError(describeApiError(reason)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [recipe.id, recipe.revision, headcount, valid, attempt]);
+  }, [recipe.id, recipe.revision, recipe.archived, headcount, valid, attempt, pending]);
 
   const current = valid && preview?.people === headcount ? preview : null;
+
+  function clearPending() {
+    try {
+      sessionStorage.removeItem(storageKey);
+      setPending(null);
+      return true;
+    } catch {
+      setConfirmError('Could not clear the saved confirmation. Check your browser session storage and retry.');
+      return false;
+    }
+  }
+
+  async function confirm(request: CookingRequest) {
+    if (confirming) return;
+    setConfirmError(null);
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(request));
+    } catch {
+      setConfirmError('Unable to save a retry key. Enable browser session storage before confirming.');
+      return;
+    }
+    setPending(request);
+    setConfirming(true);
+    try {
+      const result = await apiRequest<CookingReceipt>(`/api/recipes/${recipe.id}/cook`, { method: 'POST', json: request });
+      if (!result) throw new Error('Cooking response was unavailable');
+      setReceipt(result);
+      // Retain the key until the receipt is acknowledged, including when navigating away mid-request.
+    } catch (reason) {
+      if (reason instanceof ApiError && [400, 409].includes(reason.status)) {
+        if (clearPending()) {
+          setConfirmError(describeApiError(reason));
+          setAttempt(value => value + 1);
+        }
+      } else {
+        setConfirmError(`${describeApiError(reason)} Retry this confirmation to recover its result.`);
+      }
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  if (receipt) return (
+    <section className="settings-panel availability-panel">
+      <h2>Cooking confirmed</h2>
+      <p role="status" className="form-success">{receipt.title} for {receipt.people} {receipt.people === 1 ? 'person' : 'people'} saved.</p>
+      <p className="field-hint">Cooking receipt #{receipt.id}. Stock remaining immediately after cooking.</p>
+      <ul className="batch-list">{receipt.ingredients.map(line => (
+        <li key={line.ingredientId}>
+          <strong>{line.ingredientName}</strong>
+          <dl className="batch-details">
+            <div><dt>Consumed</dt><dd>{line.consumedQuantity} {ingredientUnitLabels[line.unit]}</dd></div>
+            <div><dt>Usable remaining</dt><dd>{line.remainingUsableQuantity} {ingredientUnitLabels[line.unit]}</dd></div>
+          </dl>
+          <ul className="deduction-list">{line.batches.map(batch => (
+            <li key={batch.batchId}>Batch #{batch.batchId} · {batch.consumedQuantity} {ingredientUnitLabels[line.unit]} consumed · {batch.remainingQuantity} {ingredientUnitLabels[line.unit]} remaining</li>
+          ))}</ul>
+        </li>
+      ))}</ul>
+      {confirmError && <p role="alert" className="form-error">{confirmError}</p>}
+      <button className="button" onClick={() => {
+        if (clearPending()) {
+          setReceipt(null);
+          setConfirmError(null);
+          setAttempt(value => value + 1);
+        }
+      }}>{recipe.archived ? 'Close receipt' : 'Plan another meal'}</button>
+    </section>
+  );
+
+  if (pending) return (
+    <section className="settings-panel availability-panel">
+      <h2>{confirming ? 'Confirming cooking' : 'Resume cooking confirmation'}</h2>
+      <p>{pending.people} {pending.people === 1 ? 'person' : 'people'}</p>
+      {confirming ? <p role="status">Saving the meal and updating stock…</p> : (
+        <>
+          <p className="field-hint">This confirmation has a saved request key. Retry to recover the result safely.</p>
+          {confirmError && <p role="alert" className="form-error">{confirmError}</p>}
+          <button type="button" className="button" onClick={() => confirm(pending)}>Retry confirmation</button>
+        </>
+      )}
+    </section>
+  );
+
+  if (recipe.archived) return confirmError ? <p className="form-error" role="alert">{confirmError}</p> : null;
 
   return (
     <section className="settings-panel availability-panel">
@@ -47,11 +151,12 @@ export function AvailabilityPreview({ recipe, onReload }: Props) {
         <button className="button secondary-button" type="button" disabled={!valid || loading}
           onClick={() => setAttempt(value => value + 1)}>Refresh stock</button>
       </div>
+      {confirmError && <p role="alert" className="form-error">{confirmError}</p>}
       <div className="form">
         <label>Number of people
           <input type="number" required min="1" max="2147483647" step="1" inputMode="numeric"
             value={people} aria-invalid={!valid} aria-describedby={!valid ? 'people-error' : undefined}
-            onChange={event => setPeople(event.target.value)} />
+            onChange={event => { setPeople(event.target.value); setConfirmError(null); }} />
         </label>
       </div>
       {!valid ? <p id="people-error" role="alert" className="form-error">Enter a positive whole number of people.</p>
@@ -97,6 +202,10 @@ export function AvailabilityPreview({ recipe, onReload }: Props) {
               </li>
             ))}</ul>
             <p className="field-hint">Preview only. Stock balances are unchanged.</p>
+            <button type="button" className="button" disabled={!current.readyToCook || confirming}
+              onClick={() => confirm({ people: headcount, expectedRevision: current.recipeRevision, requestKey: crypto.randomUUID() })}>
+              Confirm cooking
+            </button>
           </>
         )}
     </section>

@@ -5,6 +5,7 @@ import { ingredientUnitLabels } from '../api/ingredients';
 import type { RecipeDetails } from '../api/recipes';
 import { RecipeEditor } from '../components/RecipeEditor';
 import { AvailabilityPreview } from '../components/AvailabilityPreview';
+import { useAuth } from '../components/AuthProvider';
 
 export function NewRecipePage() {
   const navigate = useNavigate();
@@ -12,6 +13,7 @@ export function NewRecipePage() {
 }
 
 export function RecipeDetailPage() {
+  const { account } = useAuth();
   const { id } = useParams();
   const [recipe, setRecipe] = useState<RecipeDetails | null>(null);
   const [loading, setLoading] = useState(true);
@@ -97,7 +99,8 @@ export function RecipeDetailPage() {
           <p>Protein {recipe.macros.protein.toFixed(1)} g · Carbohydrate {recipe.macros.carbohydrate.toFixed(1)} g · Fat {recipe.macros.fat.toFixed(1)} g</p>
         </>}
       </section>
-      {!recipe.archived && <AvailabilityPreview key={`${recipe.id}-${recipe.revision}`} recipe={recipe} onReload={reload} />}
+      {account?.household && <AvailabilityPreview key={`${account.id}-${account.household.id}-${recipe.id}-${recipe.revision}`}
+        storageKey={`foodbuddy:cooking:${account.id}:${account.household.id}:${recipe.id}`} recipe={recipe} onReload={reload} />}
     </div>
   );
 }

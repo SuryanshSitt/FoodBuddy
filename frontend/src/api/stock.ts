@@ -27,7 +27,7 @@ export interface StockPage<T> {
   businessDate: string;
 }
 
-export type StockMovementKind = 'RECEIPT' | 'CORRECTION' | 'DISCARD' | 'DATE_EDIT';
+export type StockMovementKind = 'RECEIPT' | 'CORRECTION' | 'DISCARD' | 'DATE_EDIT' | 'COOKING';
 
 export interface StockMovement {
   id: number;
@@ -48,5 +48,5 @@ export interface StockMovement {
 }
 
 export const movementLabels: Record<StockMovementKind, string> = {
-  RECEIPT: 'Receipt', CORRECTION: 'Correction', DISCARD: 'Discard', DATE_EDIT: 'Date edit',
+  RECEIPT: 'Receipt', CORRECTION: 'Correction', DISCARD: 'Discard', DATE_EDIT: 'Date edit', COOKING: 'Cooking',
 };

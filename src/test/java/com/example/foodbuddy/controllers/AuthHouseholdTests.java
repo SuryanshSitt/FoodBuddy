@@ -466,6 +466,146 @@ class AuthHouseholdTests {
     }
 
     @Test
+    void confirmsCookingAtomicallyAndReturnsOriginalReceiptOnRetry() throws Exception {
+        try (Client owner = new Client(); Client member = new Client(); Client outsider = new Client()) {
+            owner.registerAndLogin(email("cook-owner"));
+            member.registerAndLogin(email("cook-member"));
+            outsider.registerAndLogin(email("cook-outsider"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Cooking home", "timezone", "UTC")));
+            member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText()));
+            outsider.json("POST", "/api/households", Map.of("name", "Other home", "timezone", "UTC"));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long peas = body(owner.json("POST", "/api/ingredients", Map.of("name", "Peas", "unit", "GRAM"))).get("id").asLong();
+            long eggs = body(owner.json("POST", "/api/ingredients", Map.of("name", "Eggs", "unit", "PIECE"))).get("id").asLong();
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            long lateRice = receiveBatch(owner, rice, "500", today, today.plusDays(10));
+            long earlyRice = receiveBatch(owner, rice, "150", today, today.plusDays(2));
+            long expiredRice = receiveBatch(owner, rice, "1000", today.minusDays(2), today.minusDays(1));
+            long peaBatch = receiveBatch(owner, peas, "250", today, null);
+            long eggBatch = receiveBatch(owner, eggs, "3", today, null);
+            var lines = java.util.List.of(recipeLine(rice, "200"), recipeLine(peas, "100"));
+            long id = body(owner.json("POST", "/api/recipes", recipeRequest("Rice and peas", "2", lines, null))).get("id").asLong();
+            String path = "/api/recipes/" + id + "/cook";
+            String key = UUID.randomUUID().toString();
+            assertThat(outsider.json("POST", path, cookRequest(4, 1, key)).statusCode()).isEqualTo(404);
+            assertThat(owner.json("POST", path, cookRequest(4, 2, key)).statusCode()).isEqualTo(409);
+            assertThat(owner.json("POST", path, cookRequest(6, 1, key)).statusCode()).isEqualTo(409);
+            assertThat(owner.json("POST", path, Map.of("people", 1.5, "expectedRevision", 1, "requestKey", key)).statusCode()).isEqualTo(400);
+            assertThat(owner.json("POST", path, Map.of("people", 4, "requestKey", key)).statusCode()).isEqualTo(400);
+            long eggRecipe = body(owner.json("POST", "/api/recipes", recipeRequest("Egg recipe", "2",
+                    java.util.List.of(recipeLine(eggs, "1")), null))).get("id").asLong();
+            assertThat(owner.json("POST", "/api/recipes/" + eggRecipe + "/cook", cookRequest(1, 1, key)).statusCode()).isEqualTo(409);
+            verifyBalance(earlyRice, "150", 1);
+            verifyBalance(lateRice, "500", 1);
+            verifyBalance(peaBatch, "250", 1);
+            verifyBalance(eggBatch, "3", 1);
+
+            HttpResponse<String> confirmed = member.json("POST", path, cookRequest(4, 1, key));
+            assertThat(confirmed.statusCode()).isEqualTo(200);
+            JsonNode receipt = body(confirmed);
+            assertThat(receipt.get("people").asInt()).isEqualTo(4);
+            JsonNode riceLine = receipt.get("ingredients").get(0);
+            assertThat(riceLine.get("consumedQuantity").asText()).isEqualTo("400");
+            assertThat(riceLine.get("remainingUsableQuantity").asText()).isEqualTo("250");
+            assertThat(riceLine.get("batches").get(0).get("batchId").asLong()).isEqualTo(earlyRice);
+            assertThat(riceLine.get("batches").get(0).get("consumedQuantity").asText()).isEqualTo("150");
+            assertThat(riceLine.get("batches").get(1).get("batchId").asLong()).isEqualTo(lateRice);
+            assertThat(riceLine.get("batches").get(1).get("consumedQuantity").asText()).isEqualTo("250");
+            assertThat(receipt.get("ingredients").get(1).get("consumedQuantity").asText()).isEqualTo("200");
+            assertThat(receipt.get("ingredients").get(1).get("remainingUsableQuantity").asText()).isEqualTo("50");
+            verifyBalance(earlyRice, "0", 2);
+            verifyBalance(lateRice, "250", 2);
+            verifyBalance(peaBatch, "50", 2);
+            verifyBalance(expiredRice, "1000", 1);
+            assertThat(stockMovements.findAllByBatch_Id(earlyRice)).anySatisfy(movement -> {
+                assertThat(movement.getKind()).isEqualTo(StockMovementKind.COOKING);
+                assertThat(movement.getCookingSession().getId()).isEqualTo(receipt.get("id").asLong());
+                assertThat(movement.getActor().getEmail()).contains("cook-member");
+            });
+            assertThat(body(owner.json("POST", path, cookRequest(4, 1, key)))).isEqualTo(receipt);
+            assertThat(owner.json("POST", path, cookRequest(2, 1, key)).statusCode()).isEqualTo(409);
+            assertThat(owner.json("POST", "/api/recipes/" + eggRecipe + "/cook", cookRequest(4, 1, key)).statusCode()).isEqualTo(409);
+            assertThat(owner.json("PUT", "/api/recipes/" + id, recipeRequest("Edited rice", "2", lines, 1L)).statusCode()).isEqualTo(200);
+            assertThat(owner.json("POST", "/api/stock/batches/" + lateRice + "/corrections", correction("300", "250", "Counted again")).statusCode()).isEqualTo(200);
+            assertThat(body(member.json("POST", path, cookRequest(4, 1, key)))).isEqualTo(receipt);
+            assertThat(owner.json("POST", path, cookRequest(4, 1, UUID.randomUUID().toString())).statusCode()).isEqualTo(409);
+            verifyBalance(lateRice, "300", 3);
+            verifyBalance(earlyRice, "0", 2);
+            verifyBalance(peaBatch, "50", 2);
+        }
+    }
+
+    @Test
+    void cookingRollsBackEveryDeductionAndRequestReservationWhenAMovementFails() throws Exception {
+        try (Client owner = new Client()) {
+            owner.registerAndLogin(email("cook-rollback"));
+            owner.json("POST", "/api/households", Map.of("name", "Rollback home", "timezone", "UTC"));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long peas = body(owner.json("POST", "/api/ingredients", Map.of("name", "Peas", "unit", "GRAM"))).get("id").asLong();
+            long riceBatch = receiveBatch(owner, rice, "200", LocalDate.now(ZoneOffset.UTC), null);
+            long peaBatch = receiveBatch(owner, peas, "100", LocalDate.now(ZoneOffset.UTC), null);
+            long id = body(owner.json("POST", "/api/recipes", recipeRequest("Rice and peas", "2",
+                    java.util.List.of(recipeLine(rice, "200"), recipeLine(peas, "100")), null))).get("id").asLong();
+            String key = UUID.randomUUID().toString();
+            String path = "/api/recipes/" + id + "/cook";
+            // Deliberately fail the second cooking movement after the first deduction was written.
+            jdbc.execute("ALTER TABLE stock_movements ADD CONSTRAINT test_cook_failure CHECK (kind <> 'COOKING' OR batch_id <> " + peaBatch + ")");
+            try {
+                assertThat(owner.json("POST", path, cookRequest(2, 1, key)).statusCode()).isEqualTo(500);
+                verifyBalance(riceBatch, "200", 1);
+                verifyBalance(peaBatch, "100", 1);
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cooking_sessions WHERE request_key = ?", Long.class, key)).isZero();
+            } finally {
+                jdbc.execute("ALTER TABLE stock_movements DROP CONSTRAINT test_cook_failure");
+            }
+            assertThat(owner.json("POST", path, cookRequest(2, 1, key)).statusCode()).isEqualTo(200);
+            verifyBalance(riceBatch, "0", 2);
+            verifyBalance(peaBatch, "0", 2);
+        }
+    }
+
+    @Test
+    void concurrentCooksCompeteForStockAndConcurrentRetriesDeductOnlyOnce() throws Exception {
+        try (Client owner = new Client(); Client member = new Client()) {
+            owner.registerAndLogin(email("cook-concurrent-owner"));
+            member.registerAndLogin(email("cook-concurrent-member"));
+            JsonNode household = body(owner.json("POST", "/api/households", Map.of("name", "Concurrent cooking", "timezone", "UTC")));
+            member.json("POST", "/api/households/join", Map.of("joinId", household.get("joinId").asText()));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            long batch = receiveBatch(owner, rice, "100", LocalDate.now(ZoneOffset.UTC), null);
+            var lines = java.util.List.of(recipeLine(rice, "100"));
+            long firstRecipe = body(owner.json("POST", "/api/recipes", recipeRequest("Rice one", "1", lines, null))).get("id").asLong();
+            long secondRecipe = body(owner.json("POST", "/api/recipes", recipeRequest("Rice two", "1", lines, null))).get("id").asLong();
+            var first = CompletableFuture.supplyAsync(() -> cookFor(owner, firstRecipe, UUID.randomUUID().toString()));
+            var second = CompletableFuture.supplyAsync(() -> cookFor(member, secondRecipe, UUID.randomUUID().toString()));
+            assertThat(java.util.List.of(first.join().statusCode(), second.join().statusCode())).containsExactlyInAnyOrder(200, 409);
+            verifyBalance(batch, "0", 2);
+
+            long newBatch = receiveBatch(owner, rice, "100", LocalDate.now(ZoneOffset.UTC), null);
+            String sharedKey = UUID.randomUUID().toString();
+            var retryOne = CompletableFuture.supplyAsync(() -> cookFor(owner, firstRecipe, sharedKey));
+            var retryTwo = CompletableFuture.supplyAsync(() -> cookFor(member, firstRecipe, sharedKey));
+            assertThat(retryOne.join().statusCode()).isEqualTo(200);
+            assertThat(retryTwo.join().statusCode()).isEqualTo(200);
+            assertThat(body(retryOne.join())).isEqualTo(body(retryTwo.join()));
+            verifyBalance(newBatch, "0", 2);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cooking_sessions WHERE request_key = ?", Long.class, sharedKey)).isEqualTo(1);
+        }
+    }
+
+    private HttpResponse<String> cookFor(Client client, long recipe, String key) {
+        try {
+            return client.json("POST", "/api/recipes/" + recipe + "/cook", cookRequest(1, 1, key));
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private Map<String, Object> cookRequest(int people, long revision, String key) {
+        return Map.of("people", people, "expectedRevision", revision, "requestKey", key);
+    }
+
+    @Test
     void previewsRecipeScalingAndExpiryOrderedStockWithoutMutatingBalances() throws Exception {
         try (Client owner = new Client(); Client outsider = new Client()) {
             owner.registerAndLogin(email("preview-owner"));

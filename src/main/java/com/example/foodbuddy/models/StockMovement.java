@@ -43,6 +43,14 @@ public class StockMovement {
     private LocalDate updatedReceivedOn;
     private LocalDate updatedExpiresOn;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cooking_session_id")
+    private CookingSession cookingSession;
+
+    @Column(precision = 16, scale = 3)
+    private BigDecimal remainingAfterCooking;
+    private LocalDate expiryAtCooking;
+
     public StockMovement(StockBatch batch, StockMovementKind kind, BigDecimal deltaQty, String reason, Profile actor) {
         this.batch = batch;
         this.kind = kind.name();
@@ -63,6 +71,14 @@ public class StockMovement {
         movement.previousExpiresOn = batch.getExpiresOn();
         movement.updatedReceivedOn = receivedOn;
         movement.updatedExpiresOn = expiresOn;
+        return movement;
+    }
+
+    public static StockMovement cooking(StockBatch batch, BigDecimal delta, CookingSession session, Profile actor) {
+        StockMovement movement = new StockMovement(batch, StockMovementKind.COOKING, delta, "Cooked " + session.getTitle(), actor);
+        movement.cookingSession = session;
+        movement.remainingAfterCooking = batch.getRemainingQty();
+        movement.expiryAtCooking = batch.getExpiresOn();
         return movement;
     }
 }

@@ -57,6 +57,29 @@ export interface RecipeAvailability {
   }[];
 }
 
+export interface CookingRequest {
+  people: number;
+  expectedRevision: number;
+  requestKey: string;
+}
+
+export interface CookingReceipt {
+  id: number;
+  recipeId: number;
+  recipeRevision: number;
+  title: string;
+  people: number;
+  cookedAt: string;
+  ingredients: {
+    ingredientId: number;
+    ingredientName: string;
+    unit: IngredientUnit;
+    consumedQuantity: string;
+    remainingUsableQuantity: string;
+    batches: { batchId: number; expiresOn: string | null; consumedQuantity: string; remainingQuantity: string }[];
+  }[];
+}
+
 export interface RecipeDraft {
   title: string;
   baseServings: string;

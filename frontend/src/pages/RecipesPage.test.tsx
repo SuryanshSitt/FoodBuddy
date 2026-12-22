@@ -7,6 +7,10 @@ import { NewRecipePage, RecipeDetailPage } from './RecipeDetailPage';
 import { RecipesPage } from './RecipesPage';
 import { GenerateRecipePage } from './GenerateRecipePage';
 
+vi.mock('../components/AuthProvider', () => ({
+  useAuth: () => ({ account: { id: 1, household: { id: 1 } } }),
+}));
+
 const ingredients = [{ id: 1, name: 'Rice', unit: 'GRAM' }, { id: 2, name: 'Peas', unit: 'GRAM' }];
 
 function json(value: unknown, status = 200) {
