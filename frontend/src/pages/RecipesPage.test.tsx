@@ -5,6 +5,7 @@ import type { RecipeDetails } from '../api/recipes';
 import { RecipeEditor } from '../components/RecipeEditor';
 import { NewRecipePage, RecipeDetailPage } from './RecipeDetailPage';
 import { RecipesPage } from './RecipesPage';
+import { GenerateRecipePage } from './GenerateRecipePage';
 
 const ingredients = [{ id: 1, name: 'Rice', unit: 'GRAM' }, { id: 2, name: 'Peas', unit: 'GRAM' }];
 
@@ -18,6 +19,33 @@ afterEach(() => {
 });
 
 describe('recipe management', () => {
+  it('reviews the generated draft and sends edited macro totals only on save', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (path: string) => {
+      if (path === '/api/auth/csrf') return json({ token: 'test-token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/recipes/generate') return json({
+        title: 'Omelette', baseServings: 2, instructions: 'Cook eggs.',
+        ingredients: [{ name: 'Eggs', unit: 'PIECE', quantity: 2 }],
+        macros: { protein: 12, carbohydrate: 1, fat: 10 },
+      });
+      return json({ id: 42 }, 201);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<MemoryRouter initialEntries={['/recipes/generate']}><Routes>
+      <Route path="/recipes/generate" element={<GenerateRecipePage />} />
+      <Route path="/recipes/:id" element={<h1>Saved recipe</h1>} />
+    </Routes></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('Dish name'), { target: { value: 'Omelette' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Gemini' }));
+    expect(await screen.findByRole('heading', { name: 'Review generated recipe' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([path]) => path === '/api/recipes/generated')).toBe(false);
+    fireEvent.change(screen.getByLabelText('Protein (g)'), { target: { value: '13.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save reviewed recipe' }));
+    expect(await screen.findByRole('heading', { name: 'Saved recipe' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/recipes/generated', expect.objectContaining({
+      method: 'POST', body: expect.stringContaining('"protein":"13.5"'),
+    }));
+  });
+
   it('creates, edits, views and archives a two-serving recipe', async () => {
     let recipe: RecipeDetails | null = null;
     const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {

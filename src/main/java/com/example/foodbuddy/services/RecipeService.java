@@ -1,6 +1,11 @@
 package com.example.foodbuddy.services;
 
 import com.example.foodbuddy.dto.RecipeDtos;
+import com.example.foodbuddy.dto.GeneratedRecipeDtos;
+import com.example.foodbuddy.models.DishMacro;
+import com.example.foodbuddy.repositories.DishMacroRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import java.util.Locale;
 import com.example.foodbuddy.models.Household;
 import com.example.foodbuddy.models.Ingredient;
 import com.example.foodbuddy.models.Recipe;
@@ -26,11 +31,48 @@ public class RecipeService {
     private final HouseholdService households;
     private final RecipeRepository recipes;
     private final IngredientRepository ingredients;
+    private final DishMacroRepository macros;
 
-    public RecipeService(HouseholdService households, RecipeRepository recipes, IngredientRepository ingredients) {
+    public RecipeService(HouseholdService households, RecipeRepository recipes, IngredientRepository ingredients, DishMacroRepository macros) {
         this.households = households;
         this.recipes = recipes;
         this.ingredients = ingredients;
+        this.macros = macros;
+    }
+
+    @Transactional(readOnly = true)
+    public void requireMembership(String email) {
+        households.currentMembership(email);
+    }
+
+    @Transactional
+    public RecipeDtos.Details saveGenerated(String email, GeneratedRecipeDtos.Draft draft) {
+        Household household = households.lockCurrentMembership(email).getHousehold();
+        Recipe recipe = new Recipe(household, draft.title().strip(), servings(draft.baseServings()), instructions(draft.instructions()));
+        Set<String> names = new HashSet<>();
+        for (GeneratedRecipeDtos.Line line : draft.ingredients()) {
+            String name = IngredientService.displayName(line.name());
+            String normalized = name.toLowerCase(Locale.ROOT);
+            if (normalized.length() > 100 || !names.add(normalized) || line.unit().isFractionalPiece(line.quantity())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use unique ingredient names and whole quantities for pieces.");
+            }
+            Ingredient ingredient = ingredients.findByHousehold_IdAndNormalizedName(household.getId(), normalized)
+                    .orElseGet(() -> {
+                        try {
+                            return ingredients.saveAndFlush(new Ingredient(household, name, normalized, line.unit()));
+                        } catch (DataIntegrityViolationException exception) {
+                            throw new ResponseStatusException(HttpStatus.CONFLICT, "The ingredient catalog changed. Please try saving again.");
+                        }
+                    });
+            if (ingredient.getUnit() != line.unit()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Use the catalog unit " + ingredient.getUnit() + " for " + ingredient.getName() + ".");
+            }
+            recipe.addIngredient(ingredient, line.quantity());
+        }
+        recipes.save(recipe);
+        GeneratedRecipeDtos.Macros totals = draft.macros();
+        macros.saveAndFlush(new DishMacro(recipe, totals.protein(), totals.carbohydrate(), totals.fat()));
+        return details(recipe);
     }
 
     @Transactional
@@ -50,6 +92,10 @@ public class RecipeService {
         requireEditable(recipe, request.expectedRevision());
         int servings = servings(request.baseServings());
         List<IngredientAmount> lines = validateLines(householdId, request.ingredients());
+        boolean nutritionChanged = servings != recipe.getBaseServings() || lines.size() != recipe.getLines().size()
+                || lines.stream().anyMatch(line -> recipe.getLines().stream().noneMatch(old ->
+                    old.getIngredient().getId().equals(line.ingredient().getId()) && old.getQuantity().compareTo(line.quantity()) == 0));
+        if (nutritionChanged) macros.findById(id).ifPresent(DishMacro::requireReview);
         // Remove previous lines before inserting replacements to respect the unique recipe/ingredient constraint.
         recipe.getLines().clear();
         recipes.flush();
@@ -144,7 +190,9 @@ public class RecipeService {
                     line.getQuantity().stripTrailingZeros().toPlainString());
         }).toList();
         return new RecipeDtos.Details(recipe.getId(), recipe.getTitle(), recipe.getBaseServings(), recipe.getInstructions(),
-                recipe.getRevision(), recipe.isArchived(), lines);
+                recipe.getRevision(), recipe.isArchived(), lines, macros.findById(recipe.getId())
+                .map(value -> new RecipeDtos.MacroDetails(value.getProtein(), value.getCarbohydrate(), value.getFat(), value.isNeedsReview()))
+                .orElse(null));
     }
 
     private ResponseStatusException notFound() {

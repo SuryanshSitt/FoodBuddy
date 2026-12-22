@@ -1,6 +1,8 @@
 package com.example.foodbuddy.controllers;
 
 import com.example.foodbuddy.dto.RecipeDtos;
+import com.example.foodbuddy.dto.GeneratedRecipeDtos;
+import com.example.foodbuddy.integrations.gemini.GeminiRecipeClient;
 import com.example.foodbuddy.services.RecipeService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -12,9 +14,23 @@ import java.security.Principal;
 @RequestMapping("/api/recipes")
 public class RecipeController {
     private final RecipeService recipes;
+    private final GeminiRecipeClient gemini;
 
-    public RecipeController(RecipeService recipes) {
+    public RecipeController(RecipeService recipes, GeminiRecipeClient gemini) {
         this.recipes = recipes;
+        this.gemini = gemini;
+    }
+
+    @PostMapping("/generate")
+    public GeneratedRecipeDtos.Draft generate(Principal principal, @Valid @RequestBody GeneratedRecipeDtos.Request request) {
+        recipes.requireMembership(principal.getName());
+        return gemini.generate(request);
+    }
+
+    @PostMapping("/generated")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RecipeDtos.Details saveGenerated(Principal principal, @Valid @RequestBody GeneratedRecipeDtos.Draft request) {
+        return recipes.saveGenerated(principal.getName(), request);
     }
 
     @PostMapping

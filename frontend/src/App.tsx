@@ -8,6 +8,7 @@ import { SignInPage } from './pages/SignInPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PantryPage } from './pages/PantryPage';
 import { RecipesPage } from './pages/RecipesPage';
+import { GenerateRecipePage } from './pages/GenerateRecipePage';
 import { NewRecipePage, RecipeDetailPage } from './pages/RecipeDetailPage';
 
 export function App() {
@@ -22,6 +23,7 @@ export function App() {
               <Route path="pantry" element={<PantryPage />} />
               <Route path="recipes" element={<RecipesPage />} />
               <Route path="recipes/new" element={<NewRecipePage />} />
+              <Route path="recipes/generate" element={<GenerateRecipePage />} />
               <Route path="recipes/:id" element={<RecipeDetailPage />} />
               <Route path="diary" element={<ComingSoonPage title="Diary" />} />
             </Route>

@@ -26,7 +26,10 @@ export function RecipesPage() {
 
   return (
     <div className="recipe-page">
-      <div className="page-heading"><h1>Recipes</h1><Link className="button button-link" to="/recipes/new">New recipe</Link></div>
+      <div className="page-heading"><h1>Recipes</h1><div className="form-actions">
+        <Link className="button secondary-button button-link" to="/recipes/new">New recipe</Link>
+        <Link className="button button-link" to="/recipes/generate">Generate recipe</Link>
+      </div></div>
       <section className="settings-panel">
         <label className="checkbox-label"><input type="checkbox" checked={includeArchived} onChange={event => { setIncludeArchived(event.target.checked); setPage(0); }} /> Include archived recipes</label>
         {loading ? <p role="status">Loading recipes…</p> : error ? (

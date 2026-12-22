@@ -18,6 +18,15 @@ export interface RecipeLine {
 export interface RecipeDetails extends RecipeSummary {
   instructions: string | null;
   ingredients: RecipeLine[];
+  macros?: { protein: number; carbohydrate: number; fat: number; needsReview: boolean } | null;
+}
+
+export interface GeneratedRecipeDraft {
+  title: string;
+  baseServings: string;
+  instructions: string;
+  ingredients: { name: string; unit: IngredientUnit; quantity: string }[];
+  macros: { protein: string; carbohydrate: string; fat: string };
 }
 
 export interface RecipeCatalog {

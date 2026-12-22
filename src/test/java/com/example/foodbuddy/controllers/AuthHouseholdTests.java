@@ -465,6 +465,38 @@ class AuthHouseholdTests {
         }
     }
 
+    @Test
+    void reviewedGeneratedRecipeCreatesIngredientsAndMacrosAtomically() throws Exception {
+        try (Client owner = new Client()) {
+            owner.registerAndLogin(email("generated-owner"));
+            assertThat(owner.json("POST", "/api/recipes/generate", Map.of("dishName", "Rice", "baseServings", 2)).statusCode()).isEqualTo(403);
+            owner.json("POST", "/api/households", Map.of("name", "Generated home", "timezone", "UTC"));
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM"))).get("id").asLong();
+            var request = new java.util.HashMap<String, Object>();
+            request.put("title", "Rice and peas");
+            request.put("baseServings", 2);
+            request.put("instructions", "Cook together.");
+            request.put("macros", Map.of("protein", 12.5, "carbohydrate", 55, "fat", 0));
+            request.put("ingredients", java.util.List.of(Map.of("name", "Peas", "unit", "GRAM", "quantity", 100),
+                    Map.of("name", "rice", "unit", "PIECE", "quantity", 2)));
+            assertThat(owner.json("POST", "/api/recipes/generated", request).statusCode()).isEqualTo(409);
+            assertThat(body(owner.get("/api/ingredients")).size()).isEqualTo(1);
+            request.put("ingredients", java.util.List.of(Map.of("name", "rice", "unit", "GRAM", "quantity", 200),
+                    Map.of("name", "Peas", "unit", "GRAM", "quantity", 100)));
+            var response = owner.json("POST", "/api/recipes/generated", request);
+            assertThat(response.statusCode()).isEqualTo(201);
+            JsonNode recipe = body(response);
+            assertThat(recipe.get("ingredients").get(0).get("ingredientId").asLong()).isEqualTo(rice);
+            assertThat(body(owner.get("/api/ingredients")).size()).isEqualTo(2);
+            String path = "/api/recipes/" + recipe.get("id").asLong();
+            assertThat(body(owner.get(path)).get("macros").get("protein").asDouble()).isEqualTo(12.5);
+            long peas = recipe.get("ingredients").get(1).get("ingredientId").asLong();
+            assertThat(owner.json("PUT", path, recipeRequest("Rice and peas", "3",
+                    java.util.List.of(recipeLine(rice, "200"), recipeLine(peas, "100")), 1L)).statusCode()).isEqualTo(200);
+            assertThat(body(owner.get(path)).get("macros").get("needsReview").asBoolean()).isTrue();
+        }
+    }
+
     private int updateRecipe(Client client, long id, String title, java.util.List<Map<String, Object>> lines) {
         try {
             return client.json("PUT", "/api/recipes/" + id, recipeRequest(title, "2", lines, 1L)).statusCode();

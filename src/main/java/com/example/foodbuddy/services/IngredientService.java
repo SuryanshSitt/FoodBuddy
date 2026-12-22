@@ -26,7 +26,7 @@ public class IngredientService {
     @Transactional
     public IngredientDtos.Details create(String email, IngredientDtos.Create request) {
         Household household = households.lockCurrentMembership(email).getHousehold();
-        String name = request.name().strip().replaceAll("\\s+", " ");
+        String name = displayName(request.name());
         String normalizedName = name.toLowerCase(Locale.ROOT);
         if (normalizedName.length() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingredient name is too long.");
@@ -39,6 +39,10 @@ public class IngredientService {
         } catch (DataIntegrityViolationException exception) {
             throw duplicateName();
         }
+    }
+
+    static String displayName(String name) {
+        return name.strip().replaceAll("\\s+", " ");
     }
 
     @Transactional(readOnly = true)

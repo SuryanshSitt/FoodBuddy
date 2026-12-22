@@ -31,7 +31,9 @@ public final class RecipeDtos {
     public record Summary(Long id, String title, int baseServings, long revision, boolean archived) {}
 
     public record Details(Long id, String title, int baseServings, String instructions, long revision, boolean archived,
-                          List<LineDetails> ingredients) {}
+                          List<LineDetails> ingredients, MacroDetails macros) {}
+
+    public record MacroDetails(BigDecimal protein, BigDecimal carbohydrate, BigDecimal fat, boolean needsReview) {}
 
     public record Catalog(List<Summary> items, int page, int totalPages, long totalElements) {}
 }

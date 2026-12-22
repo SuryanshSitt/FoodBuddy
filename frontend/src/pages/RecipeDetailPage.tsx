@@ -91,6 +91,10 @@ export function RecipeDetailPage() {
         <table className="catalog-table"><thead><tr><th scope="col">Ingredient</th><th scope="col">Quantity</th></tr></thead>
           <tbody>{recipe.ingredients.map(line => <tr key={line.ingredientId}><td>{line.ingredientName}</td><td>{line.quantity} {ingredientUnitLabels[line.unit]}</td></tr>)}</tbody></table>
         {recipe.instructions && <><h3>Instructions</h3><p className="recipe-instructions">{recipe.instructions}</p></>}
+        {recipe.macros && <><h3>Estimated macros for the full recipe</h3>
+          {recipe.macros.needsReview && <p className="field-hint">Recipe quantities changed. These estimates need review.</p>}
+          <p>Protein {recipe.macros.protein.toFixed(1)} g · Carbohydrate {recipe.macros.carbohydrate.toFixed(1)} g · Fat {recipe.macros.fat.toFixed(1)} g</p>
+        </>}
       </section>
     </div>
   );
