@@ -5,6 +5,7 @@ import { movementLabels, type StockBatch, type StockMovement, type StockPage, ty
 import { ReceiptForm } from '../components/ReceiptForm';
 import { BatchEditForm } from '../components/BatchEditForm';
 import { Pagination } from '../components/Pagination';
+import { IngredientSearch } from '../components/IngredientSearch';
 
 export function PantryPage() {
   const [stock, setStock] = useState<StockPage<StockSummary> | null>(null);
@@ -18,9 +19,11 @@ export function PantryPage() {
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
   const [receiving, setReceiving] = useState(false);
+  const [receiptIngredientId, setReceiptIngredientId] = useState<number>();
   const [editing, setEditing] = useState<StockBatch | null>(null);
-  const [name, setName] = useState('');
+  const [newIngredient, setNewIngredient] = useState<{ name: string; custom: boolean } | null>(null);
   const [unit, setUnit] = useState<QuantityUnit>('GRAM');
+  const [description, setDescription] = useState('');
   const [initialQuantity, setInitialQuantity] = useState('0');
   const [receivedOn, setReceivedOn] = useState('');
   const [expiresOn, setExpiresOn] = useState('');
@@ -52,21 +55,19 @@ export function PantryPage() {
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!newIngredient) return;
     setBusy(true);
     setFormError(null);
     setFeedback(null);
     try {
       const created = await apiRequest<Ingredient>('/api/ingredients', {
-        method: 'POST', json: { name: name.trim(), unit: unit === 'KILOGRAM' ? 'GRAM' : unit,
-          initialQuantity, quantityUnit: unit, receivedOn: receivedOn || stock?.businessDate || null, expiresOn: expiresOn || null },
+        method: 'POST', json: { name: newIngredient.name, unit: unit === 'KILOGRAM' ? 'GRAM' : unit,
+          initialQuantity, quantityUnit: unit, receivedOn: receivedOn || stock?.businessDate || null, expiresOn: expiresOn || null,
+          ...(newIngredient.custom && description.trim() ? { description: description.trim() } : {}) },
       });
       if (!created) throw new Error('No ingredient was returned.');
       setFeedback(`${created.name} registered.`);
-      setName('');
-      setUnit('GRAM');
-      setInitialQuantity('0');
-      setReceivedOn('');
-      setExpiresOn('');
+      setNewIngredient(null);
       setAdding(false);
       setStockPage(0);
       setBatchPage(0);
@@ -85,18 +86,30 @@ export function PantryPage() {
         <h1>Pantry</h1>
         {!adding && !receiving && !editing && <div className="form-actions">
           <button className={`button${stock && stock.totalElements > 0 ? ' secondary-button' : ''}`} onClick={() => { setAdding(true); setFeedback(null); }}>Add ingredient</button>
-          {stock && stock.totalElements > 0 && <button className="button" onClick={() => { setReceiving(true); setFeedback(null); }}>Add groceries</button>}
+          {stock && stock.totalElements > 0 && <button className="button" onClick={() => { setReceiptIngredientId(undefined); setReceiving(true); setFeedback(null); }}>Add groceries</button>}
         </div>}
       </div>
       {feedback && <p role="status" className="form-success">{feedback}</p>}
       {adding && (
         <section className="settings-panel narrow-panel">
-          <h2>Register ingredient</h2>
+          <h2>{newIngredient ? `Register ${newIngredient.name}` : 'Add ingredient'}</h2>
           {formError && <p role="alert" className="form-error">{formError}</p>}
-          <form className="form" onSubmit={register}>
-            <label>Ingredient name
-              <input value={name} maxLength={100} required onChange={event => setName(event.target.value)} />
-            </label>
+          {!newIngredient ? <IngredientSearch
+            onSaved={ingredient => { setReceiptIngredientId(ingredient.id); setAdding(false); setReceiving(true); }}
+            onNew={(ingredient, custom) => {
+              setNewIngredient({ name: ingredient.name, custom });
+              setUnit(ingredient.unit);
+              setDescription('');
+              setInitialQuantity('0');
+              setReceivedOn('');
+              setExpiresOn('');
+            }}
+            onCancel={() => setAdding(false)}
+          /> : <form className="form" onSubmit={register}>
+            {newIngredient.custom && <label>Description (optional)
+              <input value={description} maxLength={180} onChange={event => setDescription(event.target.value)}
+                placeholder="e.g. Dried sour berries used as seasoning" />
+            </label>}
             <label>Unit
               <select value={unit} onChange={event => { setUnit(event.target.value as QuantityUnit); setInitialQuantity('0'); }}>
                 <option value="GRAM">Grams (g)</option>
@@ -118,12 +131,12 @@ export function PantryPage() {
             </label>
             <div className="form-actions">
               <button className="button" type="submit" disabled={busy}>{busy ? 'Registering…' : 'Register ingredient'}</button>
-              <button className="text-button" type="button" disabled={busy} onClick={() => { setAdding(false); setFormError(null); }}>Cancel</button>
+              <button className="text-button" type="button" disabled={busy} onClick={() => { setNewIngredient(null); setFormError(null); }}>Back to search</button>
             </div>
-          </form>
+          </form>}
         </section>
       )}
-      {receiving && stock && <ReceiptForm businessDate={stock.businessDate} onCancel={() => setReceiving(false)} onReceived={batch => {
+      {receiving && stock && <ReceiptForm businessDate={stock.businessDate} initialIngredientId={receiptIngredientId} onCancel={() => setReceiving(false)} onReceived={batch => {
         setFeedback(`${batch.ingredientName}: ${batch.remainingQty} ${ingredientUnitLabels[batch.unit]} received.`);
         setReceiving(false);
         setBatchPage(0);

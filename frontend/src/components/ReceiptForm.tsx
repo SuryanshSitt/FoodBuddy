@@ -5,13 +5,14 @@ import type { StockBatch } from '../api/stock';
 
 interface ReceiptFormProps {
   businessDate: string;
+  initialIngredientId?: number;
   onReceived: (batch: StockBatch) => void;
   onCancel: () => void;
 }
 
-export function ReceiptForm({ businessDate, onReceived, onCancel }: ReceiptFormProps) {
+export function ReceiptForm({ businessDate, initialIngredientId, onReceived, onCancel }: ReceiptFormProps) {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
-  const [ingredientId, setIngredientId] = useState('');
+  const [ingredientId, setIngredientId] = useState(String(initialIngredientId ?? ''));
   const [quantity, setQuantity] = useState('');
   const [kilograms, setKilograms] = useState(false);
   const [receivedOn, setReceivedOn] = useState(businessDate);
@@ -30,12 +31,15 @@ export function ReceiptForm({ businessDate, onReceived, onCancel }: ReceiptFormP
       .then(value => {
         if (controller.signal.aborted) return;
         setIngredients(value ?? []);
-        setIngredientId(current => current || String(value?.[0]?.id ?? ''));
+        setIngredientId(current => {
+          if (value?.some(item => String(item.id) === current)) return current;
+          return initialIngredientId === undefined ? String(value?.[0]?.id ?? '') : '';
+        });
       })
       .catch(reason => { if (!controller.signal.aborted) setLoadError(describeApiError(reason)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, initialIngredientId]);
 
   const ingredient = ingredients.find(item => String(item.id) === ingredientId);
   const pieces = ingredient?.unit === 'PIECE';
@@ -70,6 +74,7 @@ export function ReceiptForm({ businessDate, onReceived, onCancel }: ReceiptFormP
           {error && <p role="alert" className="form-error">{error}</p>}
           <label>Ingredient
             <select value={ingredientId} required onChange={event => { setIngredientId(event.target.value); setKilograms(false); setQuantity(''); }}>
+              {!ingredient && <option value="">Choose an ingredient</option>}
               {ingredients.map(item => <option key={item.id} value={item.id}>{item.name} ({ingredientUnitLabels[item.unit]})</option>)}
             </select>
           </label>

@@ -29,10 +29,18 @@ public class Ingredient {
     @Column(nullable = false, length = 20)
     private IngredientUnit unit;
 
+    @Column(length = 180)
+    private String description;
+
     public Ingredient(Household household, String name, String normalizedName, IngredientUnit unit) {
+        this(household, name, normalizedName, unit, null);
+    }
+
+    public Ingredient(Household household, String name, String normalizedName, IngredientUnit unit, String description) {
         this.household = household;
         this.name = name;
         this.normalizedName = normalizedName;
         this.unit = unit;
+        this.description = description;
     }
 }

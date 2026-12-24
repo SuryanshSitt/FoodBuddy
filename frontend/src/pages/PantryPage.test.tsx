@@ -18,6 +18,7 @@ describe('ingredient catalog', () => {
     const catalog: StockSummary[] = [];
     const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/csrf') return json({ token: 'token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/ingredients' && options.method !== 'POST') return json([]);
       if (path === '/api/ingredients' && options.method === 'POST') {
         const request = JSON.parse(options.body as string);
         expect(request).toMatchObject({ unit: 'GRAM', quantityUnit: 'KILOGRAM', initialQuantity: '0.5', expiresOn: '2026-12-30' });
@@ -30,7 +31,8 @@ describe('ingredient catalog', () => {
     render(<PantryPage />);
     await screen.findByText('No ingredients yet. Add an ingredient to get started.');
     fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
-    fireEvent.change(screen.getByLabelText('Ingredient name'), { target: { value: 'Rice' } });
+    fireEvent.change(screen.getByLabelText('Search ingredients'), { target: { value: 'chawal' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Rice' }));
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'KILOGRAM' } });
     const quantity = screen.getByLabelText('Initial quantity (kg)');
     expect(quantity).toHaveAttribute('type', 'text');
@@ -47,6 +49,7 @@ describe('ingredient catalog', () => {
     const catalog: StockSummary[] = [];
     const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/csrf') return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/ingredients' && options.method !== 'POST') return json([]);
       if (options.method === 'POST') {
         const request = JSON.parse(options.body as string);
         const created = { id: 1, ...request };
@@ -60,7 +63,8 @@ describe('ingredient catalog', () => {
 
     expect(await screen.findByText('No ingredients yet. Add an ingredient to get started.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
-    fireEvent.change(screen.getByLabelText('Ingredient name'), { target: { value: 'Rice' } });
+    fireEvent.change(screen.getByLabelText('Search ingredients'), { target: { value: 'Rice' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Rice' }));
     fireEvent.click(screen.getByRole('button', { name: 'Register ingredient' }));
 
     expect(await screen.findByText('Rice registered.')).toBeInTheDocument();
@@ -72,19 +76,61 @@ describe('ingredient catalog', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/csrf') return json({ token: 'csrf-token', headerName: 'X-CSRF-TOKEN' });
       if (options.method === 'POST') return json({ detail: 'Ingredient already exists.', requestId: 'request-123' }, 409);
+      if (path === '/api/ingredients') return json([]);
       return json(page(path.startsWith('/api/stock/batches') || path.startsWith('/api/stock/movements') ? [] : [{ ingredientId: 1, ingredientName: 'Eggs', unit: 'PIECE', usableQty: '0', totalQty: '0' }]));
     }));
     render(<PantryPage />);
 
     expect(await screen.findByRole('cell', { name: 'Eggs' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
-    fireEvent.change(screen.getByLabelText('Ingredient name'), { target: { value: 'Eggs' } });
-    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'PIECE' } });
+    fireEvent.change(screen.getByLabelText('Search ingredients'), { target: { value: 'Eggs' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Eggs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Register ingredient' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Ingredient already exists. (Request ID: request-123)');
-    expect(screen.getByLabelText('Ingredient name')).toHaveValue('Eggs');
+    expect(screen.getByRole('heading', { name: 'Register Eggs' })).toBeInTheDocument();
     expect(screen.getByLabelText('Unit')).toHaveValue('PIECE');
+  });
+
+  it('offers a saved ingredient for a typo and preselects it in the receipt form', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (path: string) => {
+      if (path === '/api/ingredients') return json([
+        { id: 1, name: 'Rice', unit: 'GRAM' },
+        { id: 2, name: 'Tomatoes', unit: 'GRAM' },
+      ]);
+      return json(page([]));
+    }));
+    render(<PantryPage />);
+    await screen.findByText('No ingredients yet. Add an ingredient to get started.');
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    fireEvent.change(screen.getByLabelText('Search ingredients'), { target: { value: 'tomatos' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tomatoes (g)' }));
+
+    expect(await screen.findByLabelText('Ingredient')).toHaveValue('2');
+    expect(screen.getByLabelText('Quantity (g)')).toBeInTheDocument();
+  });
+
+  it('lets the user register an uncommon ingredient with an optional description', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/csrf') return json({ token: 'token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/ingredients') {
+        if (options.method !== 'POST') return json([]);
+        return json({ id: 1, name: 'Kokum', unit: 'GRAM' }, 201);
+      }
+      return json(page([]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PantryPage />);
+    await screen.findByText('No ingredients yet. Add an ingredient to get started.');
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    fireEvent.change(screen.getByLabelText('Search ingredients'), { target: { value: 'Kokum' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add custom ingredient' }));
+    fireEvent.change(screen.getByLabelText('Description (optional)'), { target: { value: 'Dried sour fruit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register ingredient' }));
+
+    expect(await screen.findByText('Kokum registered.')).toBeInTheDocument();
+    const request = fetchMock.mock.calls.find(([path, options]) => path === '/api/ingredients' && options.method === 'POST');
+    expect(JSON.parse(request?.[1].body as string)).toMatchObject({ name: 'Kokum', description: 'Dried sour fruit' });
   });
 
   it('offers a retry when loading the catalog fails', async () => {

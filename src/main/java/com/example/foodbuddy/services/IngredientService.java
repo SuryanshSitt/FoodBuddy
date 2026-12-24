@@ -46,7 +46,9 @@ public class IngredientService {
         }
         Ingredient ingredient;
         try {
-            ingredient = ingredients.saveAndFlush(new Ingredient(household, name, normalizedName, request.unit()));
+            String description = request.description() == null || request.description().isBlank()
+                    ? null : displayName(request.description());
+            ingredient = ingredients.saveAndFlush(new Ingredient(household, name, normalizedName, request.unit(), description));
         } catch (DataIntegrityViolationException exception) {
             throw duplicateName();
         }
@@ -77,7 +79,7 @@ public class IngredientService {
     }
 
     private IngredientDtos.Details details(Ingredient ingredient) {
-        return new IngredientDtos.Details(ingredient.getId(), ingredient.getName(), ingredient.getUnit());
+        return new IngredientDtos.Details(ingredient.getId(), ingredient.getName(), ingredient.getUnit(), ingredient.getDescription());
     }
 
     private ResponseStatusException duplicateName() {

@@ -57,7 +57,7 @@ public class PantrySuggestionStore {
         List<PantryRecipeDtos.PantryIngredient> pantry = catalog.stream()
                 .filter(ingredient -> totals.containsKey(ingredient.getId()) && totals.get(ingredient.getId()).getUsableQty().signum() > 0)
                 .map(ingredient -> new PantryRecipeDtos.PantryIngredient(ingredient.getId(), ingredient.getName(), ingredient.getUnit(),
-                        totals.get(ingredient.getId()).getUsableQty().stripTrailingZeros())).toList();
+                        totals.get(ingredient.getId()).getUsableQty().stripTrailingZeros(), ingredient.getDescription())).toList();
         try {
             String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(pantry)));
             return new Snapshot(household.getId(), fingerprint, pantry);

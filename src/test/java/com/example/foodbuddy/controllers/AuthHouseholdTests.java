@@ -102,7 +102,8 @@ class AuthHouseholdTests {
             owner.json("POST", "/api/households", Map.of("name", "Suggestion home", "timezone", "UTC"));
             assertThat(body(owner.json("POST", "/api/recipes/suggestions", null)).get("status").asText()).isEqualTo("EMPTY");
             long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM",
-                    "initialQuantity", "500"))).get("id").asLong();
+                    "initialQuantity", "500", "description", "  Long-grain  white rice  "))).get("id").asLong();
+            assertThat(body(owner.get("/api/ingredients/" + rice)).get("description").asText()).isEqualTo("Long-grain white rice");
             long expired = body(owner.json("POST", "/api/ingredients", Map.of("name", "Expired peas", "unit", "GRAM",
                     "initialQuantity", "100", "expiresOn", LocalDate.now(ZoneOffset.UTC).minusDays(1).toString()))).get("id").asLong();
             var macros = new GeneratedRecipeDtos.Macros(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO);
@@ -115,6 +116,7 @@ class AuthHouseholdTests {
             when(gemini.suggest(anyList())).thenAnswer(invocation -> {
                 List<PantryRecipeDtos.PantryIngredient> pantry = invocation.getArgument(0);
                 assertThat(pantry).extracting(PantryRecipeDtos.PantryIngredient::ingredientId).containsExactly(rice);
+                assertThat(pantry.getFirst().description()).isEqualTo("Long-grain white rice");
                 return List.of(valid, bad, expiredDraft);
             });
             JsonNode result = suggestionsReady(owner);
