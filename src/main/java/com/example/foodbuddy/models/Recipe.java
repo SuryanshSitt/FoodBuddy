@@ -37,6 +37,15 @@ public class Recipe {
     @Column(nullable = false)
     private boolean archived;
 
+    private Integer cookingMinutes;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private RecipeDifficulty difficulty;
+
+    @Column(length = 64)
+    private String suggestionFingerprint;
+
     @OneToMany(mappedBy = "recipe", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id ASC")
     private List<RecipeIngredient> lines = new ArrayList<>();
@@ -61,6 +70,12 @@ public class Recipe {
 
     public void nutritionUpdated() {
         revision++;
+    }
+
+    public void markSuggested(String fingerprint, int cookingMinutes, RecipeDifficulty difficulty) {
+        this.suggestionFingerprint = fingerprint;
+        this.cookingMinutes = cookingMinutes;
+        this.difficulty = difficulty;
     }
 
     public void archive() {

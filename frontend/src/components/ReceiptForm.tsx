@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest, describeApiError } from '../api/client';
-import { ingredientUnitLabels, type Ingredient } from '../api/ingredients';
+import { ingredientUnitLabels, quantityPattern, quantityUnitLabels, type Ingredient, type QuantityUnit } from '../api/ingredients';
 import type { StockBatch } from '../api/stock';
 
 interface ReceiptFormProps {
@@ -13,6 +13,7 @@ export function ReceiptForm({ businessDate, onReceived, onCancel }: ReceiptFormP
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [ingredientId, setIngredientId] = useState('');
   const [quantity, setQuantity] = useState('');
+  const [kilograms, setKilograms] = useState(false);
   const [receivedOn, setReceivedOn] = useState(businessDate);
   const [expiresOn, setExpiresOn] = useState('');
   const [loading, setLoading] = useState(true);
@@ -38,6 +39,7 @@ export function ReceiptForm({ businessDate, onReceived, onCancel }: ReceiptFormP
 
   const ingredient = ingredients.find(item => String(item.id) === ingredientId);
   const pieces = ingredient?.unit === 'PIECE';
+  const inputUnit: QuantityUnit = ingredient?.unit === 'GRAM' && kilograms ? 'KILOGRAM' : ingredient?.unit ?? 'GRAM';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,7 +48,8 @@ export function ReceiptForm({ businessDate, onReceived, onCancel }: ReceiptFormP
     try {
       const batch = await apiRequest<StockBatch>('/api/stock/batches', {
         method: 'POST',
-        json: { ingredientId: Number(ingredientId), quantity, receivedOn, expiresOn: expiresOn || null },
+        json: { ingredientId: Number(ingredientId), quantity, receivedOn, expiresOn: expiresOn || null,
+          ...(inputUnit === 'KILOGRAM' ? { quantityUnit: inputUnit } : {}) },
       });
       if (!batch) throw new Error('No stock batch was returned.');
       onReceived(batch);
@@ -66,12 +69,17 @@ export function ReceiptForm({ businessDate, onReceived, onCancel }: ReceiptFormP
         <form className="form" onSubmit={submit}>
           {error && <p role="alert" className="form-error">{error}</p>}
           <label>Ingredient
-            <select value={ingredientId} required onChange={event => setIngredientId(event.target.value)}>
+            <select value={ingredientId} required onChange={event => { setIngredientId(event.target.value); setKilograms(false); setQuantity(''); }}>
               {ingredients.map(item => <option key={item.id} value={item.id}>{item.name} ({ingredientUnitLabels[item.unit]})</option>)}
             </select>
           </label>
-          <label>Quantity{ingredient ? ` (${ingredientUnitLabels[ingredient.unit]})` : ''}
-            <input type="number" inputMode={pieces ? 'numeric' : 'decimal'} min={pieces ? '1' : '0.001'} step={pieces ? '1' : '0.001'}
+          {ingredient?.unit === 'GRAM' && <label>Quantity unit
+            <select value={inputUnit} onChange={event => { setKilograms(event.target.value === 'KILOGRAM'); setQuantity(''); }}>
+              <option value="GRAM">Grams (g)</option><option value="KILOGRAM">Kilograms (kg)</option>
+            </select>
+          </label>}
+          <label>Quantity{ingredient ? ` (${quantityUnitLabels[inputUnit]})` : ''}
+            <input type="text" inputMode={pieces ? 'numeric' : 'decimal'} pattern={quantityPattern(inputUnit)}
               value={quantity} required onChange={event => setQuantity(event.target.value)} />
           </label>
           <label>Received date

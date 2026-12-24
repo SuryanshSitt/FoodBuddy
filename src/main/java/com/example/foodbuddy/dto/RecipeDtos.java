@@ -1,6 +1,7 @@
 package com.example.foodbuddy.dto;
 
 import com.example.foodbuddy.models.IngredientUnit;
+import com.example.foodbuddy.models.RecipeDifficulty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
@@ -28,10 +29,11 @@ public final class RecipeDtos {
 
     public record LineDetails(Long ingredientId, String ingredientName, IngredientUnit unit, String quantity) {}
 
-    public record Summary(Long id, String title, int baseServings, long revision, boolean archived) {}
+    public record Summary(Long id, String title, int baseServings, long revision, boolean archived,
+                          Integer cookingMinutes, RecipeDifficulty difficulty) {}
 
     public record Details(Long id, String title, int baseServings, String instructions, long revision, boolean archived,
-                          List<LineDetails> ingredients, MacroDetails macros) {}
+                          List<LineDetails> ingredients, MacroDetails macros, Integer cookingMinutes, RecipeDifficulty difficulty) {}
 
     public record MacroDetails(BigDecimal protein, BigDecimal carbohydrate, BigDecimal fat, boolean needsReview) {}
 

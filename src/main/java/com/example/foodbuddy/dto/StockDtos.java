@@ -2,6 +2,7 @@ package com.example.foodbuddy.dto;
 
 import com.example.foodbuddy.models.IngredientUnit;
 import com.example.foodbuddy.models.StockMovementKind;
+import com.example.foodbuddy.models.QuantityUnit;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
@@ -18,8 +19,8 @@ public final class StockDtos {
     private StockDtos() {}
 
     public record Receipt(@NotNull @Positive Long ingredientId,
-                          @NotNull @DecimalMin("0.001") @Digits(integer = 13, fraction = 3) BigDecimal quantity,
-                          @NotNull LocalDate receivedOn, LocalDate expiresOn) {}
+                          @NotNull @DecimalMin("0.000001") @Digits(integer = 13, fraction = 6) BigDecimal quantity,
+                          @NotNull LocalDate receivedOn, LocalDate expiresOn, QuantityUnit quantityUnit) {}
 
     public record Correction(@NotNull @DecimalMin("0") @Digits(integer = 13, fraction = 3) BigDecimal balance,
                              @NotNull @DecimalMin("0") @Digits(integer = 13, fraction = 3) BigDecimal expectedBalance,

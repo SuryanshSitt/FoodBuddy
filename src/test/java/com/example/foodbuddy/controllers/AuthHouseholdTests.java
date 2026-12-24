@@ -2,6 +2,12 @@ package com.example.foodbuddy.controllers;
 
 import com.example.foodbuddy.repositories.ProfileRepository;
 import com.example.foodbuddy.models.StockMovementKind;
+import com.example.foodbuddy.models.RecipeDifficulty;
+import com.example.foodbuddy.dto.PantryRecipeDtos;
+import com.example.foodbuddy.dto.RecipeDtos;
+import com.example.foodbuddy.dto.GeneratedRecipeDtos;
+import com.example.foodbuddy.integrations.gemini.GeminiRecipeClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.example.foodbuddy.repositories.StockBatchRepository;
 import com.example.foodbuddy.repositories.StockMovementRepository;
 import org.junit.jupiter.api.Test;
@@ -26,11 +32,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -54,6 +63,85 @@ class AuthHouseholdTests {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @MockitoBean
+    private GeminiRecipeClient gemini;
+
+    @Test
+    void initialStockAndKilogramsPreserveExactEnteredAmounts() throws Exception {
+        try (Client owner = new Client()) {
+            owner.registerAndLogin(email("initial-stock"));
+            owner.json("POST", "/api/households", Map.of("name", "Initial stock home", "timezone", "UTC"));
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            var riceResponse = owner.json("POST", "/api/ingredients", Map.of(
+                    "name", "Rice", "unit", "GRAM", "initialQuantity", "0.5", "quantityUnit", "KILOGRAM", "receivedOn", today.toString()));
+            assertThat(riceResponse.statusCode()).isEqualTo(201);
+            long rice = body(riceResponse).get("id").asLong();
+            var eggsResponse = owner.json("POST", "/api/ingredients", Map.of(
+                    "name", "Eggs", "unit", "PIECE", "initialQuantity", "30", "quantityUnit", "PIECE"));
+            assertThat(eggsResponse.statusCode()).isEqualTo(201);
+            assertThat(owner.json("POST", "/api/ingredients", Map.of("name", "Invalid egg", "unit", "PIECE",
+                    "initialQuantity", "1.5")).statusCode()).isEqualTo(400);
+            assertThat(body(owner.get("/api/ingredients")).size()).isEqualTo(2);
+            JsonNode stock = body(owner.get("/api/stock/batches")).get("items");
+            for (JsonNode batch : stock) {
+                verifyBalance(batch.get("id").asLong(), batch.get("ingredientId").asLong() == rice ? "500" : "30", 1);
+            }
+            long added = body(owner.json("POST", "/api/stock/batches", Map.of("ingredientId", rice, "quantity", "0.125",
+                    "quantityUnit", "KILOGRAM", "receivedOn", today.toString()))).get("id").asLong();
+            verifyBalance(added, "125", 1);
+            assertThat(owner.json("POST", "/api/stock/batches", Map.of("ingredientId", rice, "quantity", "0.0000001",
+                    "quantityUnit", "KILOGRAM", "receivedOn", today.toString())).statusCode()).isEqualTo(400);
+        }
+    }
+
+    @Test
+    void generatesAndCachesOnlyCookablePantrySuggestions() throws Exception {
+        try (Client owner = new Client()) {
+            owner.registerAndLogin(email("suggestions"));
+            owner.json("POST", "/api/households", Map.of("name", "Suggestion home", "timezone", "UTC"));
+            assertThat(body(owner.json("POST", "/api/recipes/suggestions", null)).get("status").asText()).isEqualTo("EMPTY");
+            long rice = body(owner.json("POST", "/api/ingredients", Map.of("name", "Rice", "unit", "GRAM",
+                    "initialQuantity", "500"))).get("id").asLong();
+            long expired = body(owner.json("POST", "/api/ingredients", Map.of("name", "Expired peas", "unit", "GRAM",
+                    "initialQuantity", "100", "expiresOn", LocalDate.now(ZoneOffset.UTC).minusDays(1).toString()))).get("id").asLong();
+            var macros = new GeneratedRecipeDtos.Macros(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO);
+            var valid = new PantryRecipeDtos.Draft("Rice bowl", 2, "Cook rice.", 20, RecipeDifficulty.EASY,
+                    List.of(new RecipeDtos.Line(rice, new BigDecimal("200"))), macros);
+            var bad = new PantryRecipeDtos.Draft("Too much rice", 2, "Cook rice.", 10, RecipeDifficulty.EASY,
+                    List.of(new RecipeDtos.Line(rice, new BigDecimal("999"))), macros);
+            var expiredDraft = new PantryRecipeDtos.Draft("Expired peas", 2, "Cook peas.", 15, RecipeDifficulty.EASY,
+                    List.of(new RecipeDtos.Line(expired, BigDecimal.TEN)), macros);
+            when(gemini.suggest(anyList())).thenAnswer(invocation -> {
+                List<PantryRecipeDtos.PantryIngredient> pantry = invocation.getArgument(0);
+                assertThat(pantry).extracting(PantryRecipeDtos.PantryIngredient::ingredientId).containsExactly(rice);
+                return List.of(valid, bad, expiredDraft);
+            });
+            JsonNode result = suggestionsReady(owner);
+            assertThat(result.get("recipes").size()).isEqualTo(1);
+            assertThat(result.get("recipes").get(0).get("cookingMinutes").asInt()).isEqualTo(20);
+            assertThat(result.get("recipes").get(0).get("difficulty").asText()).isEqualTo("EASY");
+            long recipeId = result.get("recipes").get(0).get("id").asLong();
+            assertThat(body(owner.get("/api/recipes/" + recipeId + "/macros")).get("complete").asBoolean()).isTrue();
+            assertThat(body(owner.get("/api/recipes/" + recipeId + "/availability?people=2")).get("readyToCook").asBoolean()).isTrue();
+            assertThat(suggestionsReady(owner).get("recipes").get(0).get("id").asLong()).isEqualTo(recipeId);
+            verify(gemini, times(1)).suggest(anyList());
+            receiveBatch(owner, rice, "100", LocalDate.now(ZoneOffset.UTC), null);
+            assertThat(suggestionsReady(owner).get("recipes").size()).isEqualTo(1);
+            verify(gemini, times(2)).suggest(anyList());
+            assertThat(body(owner.get("/api/ingredients")).size()).isEqualTo(2);
+        }
+    }
+
+    private JsonNode suggestionsReady(Client owner) throws Exception {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            JsonNode response = body(owner.json("POST", "/api/recipes/suggestions", null));
+            if ("READY".equals(response.get("status").asText())) return response;
+            assertThat(response.get("status").asText()).isEqualTo("GENERATING");
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Background recipe generation did not complete");
+    }
 
     @Test
     void registrationValidationLoginAndLogoutUseProtectedSessions() throws Exception {

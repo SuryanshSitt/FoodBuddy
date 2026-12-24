@@ -3,6 +3,11 @@ package com.example.foodbuddy.services;
 import com.example.foodbuddy.dto.IngredientDtos;
 import com.example.foodbuddy.models.Household;
 import com.example.foodbuddy.models.Ingredient;
+import com.example.foodbuddy.models.HouseholdMember;
+import com.example.foodbuddy.models.QuantityUnit;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import com.example.foodbuddy.repositories.IngredientRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -17,15 +22,20 @@ import java.util.Locale;
 public class IngredientService {
     private final IngredientRepository ingredients;
     private final HouseholdService households;
+    private final StockService stock;
 
-    public IngredientService(IngredientRepository ingredients, HouseholdService households) {
+    public IngredientService(IngredientRepository ingredients, HouseholdService households, StockService stock) {
         this.ingredients = ingredients;
         this.households = households;
+        this.stock = stock;
     }
 
     @Transactional
     public IngredientDtos.Details create(String email, IngredientDtos.Create request) {
-        Household household = households.lockCurrentMembership(email).getHousehold();
+        HouseholdMember member = households.lockCurrentMembership(email);
+        Household household = member.getHousehold();
+        BigDecimal quantity = QuantityUnit.normalize(request.initialQuantity() == null ? BigDecimal.ZERO : request.initialQuantity(),
+                request.quantityUnit(), request.unit(), true);
         String name = displayName(request.name());
         String normalizedName = name.toLowerCase(Locale.ROOT);
         if (normalizedName.length() > 100) {
@@ -34,11 +44,17 @@ public class IngredientService {
         if (ingredients.existsByHousehold_IdAndNormalizedName(household.getId(), normalizedName)) {
             throw duplicateName();
         }
+        Ingredient ingredient;
         try {
-            return details(ingredients.saveAndFlush(new Ingredient(household, name, normalizedName, request.unit())));
+            ingredient = ingredients.saveAndFlush(new Ingredient(household, name, normalizedName, request.unit()));
         } catch (DataIntegrityViolationException exception) {
             throw duplicateName();
         }
+        if (quantity.signum() > 0) {
+            LocalDate received = request.receivedOn() == null ? LocalDate.now(ZoneId.of(household.getTimezone())) : request.receivedOn();
+            stock.recordReceipt(member, ingredient, quantity, received, request.expiresOn());
+        }
+        return details(ingredient);
     }
 
     static String displayName(String name) {

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { apiRequest, ApiError, describeApiError } from '../api/client';
-import { ingredientUnitLabels } from '../api/ingredients';
+import { ingredientUnitLabels, quantityPattern } from '../api/ingredients';
 import type { StockBatch } from '../api/stock';
 
 type EditMode = 'correction' | 'discard' | 'dates';
@@ -99,9 +99,8 @@ export function BatchEditForm({ batch, onUpdated, onCancel }: Props) {
           </>
         ) : (
           <label>{mode === 'correction' ? 'Corrected balance' : 'Discard quantity'} ({unit})
-            <input type="number" inputMode={pieces ? 'numeric' : 'decimal'} value={quantity} required
-              min={mode === 'correction' ? '0' : pieces ? '1' : '0.001'} max={mode === 'discard' ? current.remainingQty : undefined}
-              step={pieces ? '1' : '0.001'} onChange={event => setQuantity(event.target.value)} />
+            <input type="text" inputMode={pieces ? 'numeric' : 'decimal'} value={quantity} required
+              pattern={quantityPattern(current.unit)} onChange={event => setQuantity(event.target.value)} />
           </label>
         )}
         <label>Reason

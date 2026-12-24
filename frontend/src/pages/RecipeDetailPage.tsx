@@ -103,6 +103,7 @@ export function RecipeDetailPage() {
           <button className="button" onClick={() => { setEditing(true); setFeedback(null); }} disabled={busy || conflict}>Edit recipe</button>
         </div>}
       </div>
+      {recipe.cookingMinutes != null && <p className="field-hint">{recipe.cookingMinutes} min estimated cooking time · {recipe.difficulty?.toLowerCase()}</p>}
       {feedback && <p role="status" className="form-success">{feedback}</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {conflict && <button className="button secondary-button" onClick={reload}>Reload latest recipe</button>}

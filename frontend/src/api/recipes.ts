@@ -6,6 +6,14 @@ export interface RecipeSummary {
   baseServings: number;
   revision: number;
   archived: boolean;
+  cookingMinutes?: number | null;
+  difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | null;
+}
+
+export interface PantrySuggestions {
+  status: 'EMPTY' | 'GENERATING' | 'READY' | 'FAILED';
+  message: string | null;
+  recipes: RecipeSummary[];
 }
 
 export interface RecipeLine {

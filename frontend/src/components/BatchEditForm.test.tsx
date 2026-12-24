@@ -28,7 +28,7 @@ describe('batch changes', () => {
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Recount' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save change' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Stock balance changed.');
-    expect(screen.getByLabelText('Corrected balance (g)')).toHaveValue(120);
+    expect(screen.getByLabelText('Corrected balance (g)')).toHaveValue('120');
     expect(screen.getByLabelText('Reason')).toHaveValue('Recount');
     expect(screen.getByRole('button', { name: 'Save change' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh batch' }));
@@ -48,7 +48,7 @@ describe('batch changes', () => {
     const onUpdated = vi.fn();
     render(<BatchEditForm batch={batch} onUpdated={onUpdated} onCancel={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Stock change'), { target: { value: 'discard' } });
-    expect(screen.getByLabelText('Discard quantity (g)')).toHaveValue(150);
+    expect(screen.getByLabelText('Discard quantity (g)')).toHaveValue('150');
     fireEvent.change(screen.getByLabelText('Discard quantity (g)'), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Spilled' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save change' }));

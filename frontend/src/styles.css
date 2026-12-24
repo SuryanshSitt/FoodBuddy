@@ -288,6 +288,9 @@ input, select, textarea {
 .recipe-line { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); }
 .recipe-line .text-button { margin: 0; }
 .recipe-instructions { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.recipe-filters label { display: grid; gap: 4px; flex: 1 1 150px; }
+.recipe-filters select { width: 100%; }
+.recipe-page details > summary { cursor: pointer; font-weight: 600; }
 .availability-panel .panel-heading { flex-wrap: wrap; }
 .availability-panel .form { max-width: 240px; }
 .availability-table th:not(:first-child), .availability-table td:not(:first-child) { width: 24%; }

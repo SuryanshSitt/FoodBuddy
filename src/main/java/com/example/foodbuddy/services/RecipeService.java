@@ -123,7 +123,7 @@ public class RecipeService {
         Page<Recipe> result = includeArchived ? recipes.findAllByHousehold_IdOrderByTitleAscIdAsc(householdId, pagination)
                 : recipes.findAllByHousehold_IdAndArchivedFalseOrderByTitleAscIdAsc(householdId, pagination);
         Page<RecipeDtos.Summary> summaries = result.map(recipe -> new RecipeDtos.Summary(recipe.getId(), recipe.getTitle(),
-                recipe.getBaseServings(), recipe.getRevision(), recipe.isArchived()));
+                recipe.getBaseServings(), recipe.getRevision(), recipe.isArchived(), recipe.getCookingMinutes(), recipe.getDifficulty()));
         return new RecipeDtos.Catalog(summaries.getContent(), summaries.getNumber(), summaries.getTotalPages(), summaries.getTotalElements());
     }
 
@@ -192,7 +192,7 @@ public class RecipeService {
         return new RecipeDtos.Details(recipe.getId(), recipe.getTitle(), recipe.getBaseServings(), recipe.getInstructions(),
                 recipe.getRevision(), recipe.isArchived(), lines, macros.findById(recipe.getId())
                 .map(value -> new RecipeDtos.MacroDetails(value.getProtein(), value.getCarbohydrate(), value.getFat(), value.isNeedsReview()))
-                .orElse(null));
+                .orElse(null), recipe.getCookingMinutes(), recipe.getDifficulty());
     }
 
     private ResponseStatusException notFound() {

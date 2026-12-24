@@ -41,11 +41,14 @@ public class StockService {
         Household household = member.getHousehold();
         Ingredient ingredient = ingredients.lockByIdAndHouseholdId(request.ingredientId(), household.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ingredient was not found."));
-        BigDecimal quantity = request.quantity();
-        requireWholePieces(ingredient, quantity);
-        StockBatch batch = batches.save(new StockBatch(ingredient, request.receivedOn(), request.expiresOn(), quantity));
+        BigDecimal quantity = QuantityUnit.normalize(request.quantity(), request.quantityUnit(), ingredient.getUnit(), false);
+        return recordReceipt(member, ingredient, quantity, request.receivedOn(), request.expiresOn());
+    }
+
+    StockDtos.Batch recordReceipt(HouseholdMember member, Ingredient ingredient, BigDecimal quantity, LocalDate receivedOn, LocalDate expiresOn) {
+        StockBatch batch = batches.save(new StockBatch(ingredient, receivedOn, expiresOn, quantity));
         movements.save(new StockMovement(batch, StockMovementKind.RECEIPT, quantity, "Grocery receipt", member.getProfile()));
-        return batchDetails(batch, today(household));
+        return batchDetails(batch, today(member.getHousehold()));
     }
 
     @Transactional

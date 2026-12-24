@@ -24,6 +24,30 @@ afterEach(() => {
 });
 
 describe('recipe management', () => {
+  it('automatically loads pantry suggestions and filters by time and difficulty', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (path: string) => {
+      if (path === '/api/auth/csrf') return json({ token: 'token', headerName: 'X-CSRF-TOKEN' });
+      if (path.startsWith('/api/recipes/suggestions')) return json({ status: 'READY', message: null, recipes: [
+        { id: 1, title: 'Quick rice', baseServings: 2, revision: 1, archived: false, cookingMinutes: 10, difficulty: 'EASY' },
+        { id: 2, title: 'Slow rice', baseServings: 2, revision: 1, archived: false, cookingMinutes: 45, difficulty: 'HARD' },
+      ] });
+      return json({ items: [], page: 0, totalPages: 0, totalElements: 0 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<MemoryRouter><RecipesPage /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Quick rice' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Slow rice' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'New recipe' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Generate recipe' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Cooking time'), { target: { value: '15' } });
+    expect(screen.queryByRole('link', { name: 'Slow rice' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Cooking time'), { target: { value: 'ANY' } });
+    fireEvent.change(screen.getByLabelText('Difficulty'), { target: { value: 'HARD' } });
+    expect(screen.getByRole('link', { name: 'Slow rice' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Quick rice' })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/recipes/suggestions?retry=false', expect.objectContaining({ method: 'POST' }));
+  });
+
   it('logs a personal portion through the recipe and opens the selected diary date', async () => {
     const recipe: RecipeDetails = { id: 5, title: 'Rice', baseServings: 2, revision: 2, archived: false, instructions: null,
       ingredients: [{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', quantity: '200' }] };
@@ -169,6 +193,7 @@ describe('recipe management', () => {
     const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
       if (path === '/api/auth/csrf') return json({ token: 'test-token', headerName: 'X-CSRF-TOKEN' });
       if (path === '/api/ingredients') return json(ingredients);
+      if (path.startsWith('/api/recipes/suggestions')) return json({ status: 'EMPTY', message: 'Add usable groceries to get recipe suggestions.', recipes: [] });
       if (path === '/api/recipes' && options.method === 'POST' || path === '/api/recipes/1' && options.method === 'PUT') {
         const request = JSON.parse(options.body as string);
         recipe = { id: 1, title: request.title, baseServings: Number(request.baseServings), instructions: request.instructions,
@@ -196,14 +221,12 @@ describe('recipe management', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<MemoryRouter initialEntries={['/recipes']}><Routes>
+    render(<MemoryRouter initialEntries={['/recipes/new']}><Routes>
       <Route path="/recipes" element={<RecipesPage />} />
       <Route path="/recipes/new" element={<NewRecipePage />} />
       <Route path="/recipes/:id" element={<RecipeDetailPage />} />
     </Routes></MemoryRouter>);
 
-    expect(await screen.findByText('No recipes yet. Create a recipe to get started.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'New recipe' }));
     fireEvent.change(await screen.findByLabelText('Recipe title'), { target: { value: 'Rice and peas' } });
     fireEvent.change(screen.getByLabelText('Ingredient 1'), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText('Quantity 1 (g)'), { target: { value: '200' } });
@@ -233,7 +256,8 @@ describe('recipe management', () => {
     expect(await screen.findByText('Recipe archived.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit recipe' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Back to recipes' }));
-    expect(await screen.findByText('No recipes yet. Create a recipe to get started.')).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('Saved recipes'));
+    expect(await screen.findByText('No saved recipes yet.')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Include archived recipes'));
     expect(await screen.findByRole('link', { name: 'Rice and peas for three' })).toBeInTheDocument();
     expect(screen.getByText('3 servings · Archived')).toBeInTheDocument();

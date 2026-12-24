@@ -14,6 +14,35 @@ function page<T>(items: T[]) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ingredient catalog', () => {
+  it('registers kilograms and initial quantity in one request without a spinner', async () => {
+    const catalog: StockSummary[] = [];
+    const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/csrf') return json({ token: 'token', headerName: 'X-CSRF-TOKEN' });
+      if (path === '/api/ingredients' && options.method === 'POST') {
+        const request = JSON.parse(options.body as string);
+        expect(request).toMatchObject({ unit: 'GRAM', quantityUnit: 'KILOGRAM', initialQuantity: '0.5', expiresOn: '2026-12-30' });
+        catalog.push({ ingredientId: 1, ingredientName: request.name, unit: 'GRAM', totalQty: '500', usableQty: '500' });
+        return json({ id: 1, name: request.name, unit: 'GRAM' }, 201);
+      }
+      return json(page(path.startsWith('/api/stock/batches') || path.startsWith('/api/stock/movements') ? [] : catalog));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PantryPage />);
+    await screen.findByText('No ingredients yet. Add an ingredient to get started.');
+    fireEvent.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    fireEvent.change(screen.getByLabelText('Ingredient name'), { target: { value: 'Rice' } });
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'KILOGRAM' } });
+    const quantity = screen.getByLabelText('Initial quantity (kg)');
+    expect(quantity).toHaveAttribute('type', 'text');
+    fireEvent.change(quantity, { target: { value: '0.5' } });
+    fireEvent.wheel(quantity, { deltaY: 100 });
+    expect(quantity).toHaveValue('0.5');
+    fireEvent.change(screen.getByLabelText('Expiry date (optional)'), { target: { value: '2026-12-30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register ingredient' }));
+    expect(await screen.findByText('Rice registered.')).toBeInTheDocument();
+    expect(await screen.findAllByRole('cell', { name: '500 g' })).toHaveLength(2);
+  });
+
   it('registers rice and displays its base unit', async () => {
     const catalog: StockSummary[] = [];
     const fetchMock = vi.fn().mockImplementation(async (path: string, options: RequestInit) => {

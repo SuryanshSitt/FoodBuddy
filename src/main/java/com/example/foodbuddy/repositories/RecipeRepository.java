@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
+import java.util.List;
 
 public interface RecipeRepository extends JpaRepository<Recipe, Long> {
     Page<Recipe> findAllByHousehold_IdAndArchivedFalseOrderByTitleAscIdAsc(Long householdId, Pageable pageable);
@@ -18,6 +19,9 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
     Page<Recipe> findAllByHousehold_IdOrderByTitleAscIdAsc(Long householdId, Pageable pageable);
 
     Optional<Recipe> findByIdAndHousehold_Id(Long id, Long householdId);
+
+    @EntityGraph(attributePaths = {"lines", "lines.ingredient"})
+    List<Recipe> findAllByHousehold_IdAndSuggestionFingerprintAndArchivedFalseOrderByCookingMinutesAscIdAsc(Long householdId, String fingerprint);
 
     @EntityGraph(attributePaths = {"lines", "lines.ingredient"})
     Optional<Recipe> findWithLinesByIdAndHousehold_Id(Long id, Long householdId);
