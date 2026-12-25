@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { apiRequest, ApiError, describeApiError } from '../api/client';
 import { ingredientUnitLabels } from '../api/ingredients';
 import type { MacroProfile, RecipeDetails } from '../api/recipes';
 import { RecipeEditor } from '../components/RecipeEditor';
 import { AvailabilityPreview } from '../components/AvailabilityPreview';
+import { CookingSteps } from '../components/CookingSteps';
+import { ArrowLeft, Archive, Pencil, Clock, ChartNoAxesColumn } from 'lucide-react';
+import { parsePeople } from '../components/PeopleInput';
 import { useAuth } from '../components/AuthProvider';
 import { DishNutrition } from '../components/DishNutrition';
 import { LogPortionDialog } from '../components/LogPortionDialog';
@@ -19,8 +22,10 @@ export function RecipeDetailPage() {
   const { account } = useAuth();
   const navigate = useNavigate();
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const initialPeople = parsePeople(params.get('people') ?? '') ?? 1;
   const [recipe, setRecipe] = useState<RecipeDetails | null>(null);
-  const [people, setPeople] = useState('');
+  const [people, setPeople] = useState(String(initialPeople));
   const [logging, setLogging] = useState<MacroProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +34,8 @@ export function RecipeDetailPage() {
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => { setPeople(String(initialPeople)); }, [id, initialPeople]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,7 +50,6 @@ export function RecipeDetailPage() {
       .then(value => {
         if (!controller.signal.aborted) {
           setRecipe(value ?? null);
-          setPeople(String(value?.baseServings ?? ''));
         }
       })
       .catch(reason => { if (!controller.signal.aborted) setError(describeApiError(reason)); })
@@ -86,38 +92,51 @@ export function RecipeDetailPage() {
   );
   if (editing) return <RecipeEditor key={`${recipe.id}-${recipe.revision}`} recipe={recipe} onCancel={() => setEditing(false)} onReload={reload}
     onSaved={updated => {
-      if (updated.baseServings !== recipe.baseServings) setPeople(String(updated.baseServings));
       setRecipe(updated); setEditing(false); setFeedback('Recipe updated.');
     }} />;
 
-  const headcount = Number(people);
-  const selectedPeople = people.trim() !== '' && Number.isInteger(headcount) && headcount > 0 && headcount <= 2147483647 ? headcount : null;
+  const selectedPeople = parsePeople(people);
+  const canPreview = account?.household && !recipe.archived;
 
   return (
-    <div className="recipe-page">
-      <Link to="/recipes">Back to recipes</Link>
+    <div className="recipe-page recipe-detail">
+      <div className="recipe-shortcuts">
+        <Link className="back-link" to={selectedPeople && selectedPeople > 1 ? `/recipes?people=${selectedPeople}` : '/recipes'}><ArrowLeft size={18} aria-hidden="true" />Back to recipes</Link>
+        {recipe.instructions?.trim() && <a className="back-link jump-steps" href="#instructions-heading">Jump to steps</a>}
+      </div>
       <div className="page-heading">
-        <h1>{recipe.title}</h1>
+        <div className="recipe-heading">
+          <h1>{recipe.title}</h1>
+          {recipe.cookingMinutes != null && <div className="recipe-meta">
+            <span><Clock size={17} aria-hidden="true" />{recipe.cookingMinutes} min</span>
+            {recipe.difficulty && <span><ChartNoAxesColumn size={18} aria-hidden="true" />{recipe.difficulty.toLowerCase()}</span>}
+          </div>}
+        </div>
         {!recipe.archived && <div className="form-actions">
-          <button className="button secondary-button" onClick={archive} disabled={busy || conflict}>Archive recipe</button>
-          <button className="button" onClick={() => { setEditing(true); setFeedback(null); }} disabled={busy || conflict}>Edit recipe</button>
+          <button className="button secondary-button" onClick={archive} disabled={busy || conflict}><Archive size={16} aria-hidden="true" />Archive recipe</button>
+          <button className="button" onClick={() => { setEditing(true); setFeedback(null); }} disabled={busy || conflict}><Pencil size={16} aria-hidden="true" />Edit recipe</button>
         </div>}
       </div>
-      {recipe.cookingMinutes != null && <p className="field-hint">{recipe.cookingMinutes} min estimated cooking time · {recipe.difficulty?.toLowerCase()}</p>}
       {feedback && <p role="status" className="form-success">{feedback}</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {conflict && <button className="button secondary-button" onClick={reload}>Reload latest recipe</button>}
-      <section className="settings-panel">
+      <div className={recipe.instructions ? 'cooking-layout' : undefined}>
+      <div className="ingredient-column">
+      {!canPreview && <section className="settings-panel">
         <div className="panel-heading"><h2>Base servings: {recipe.baseServings}</h2>{recipe.archived && <span className="role-label">Archived</span>}</div>
         <h3>Ingredients</h3>
         <table className="catalog-table"><thead><tr><th scope="col">Ingredient</th><th scope="col">Quantity</th></tr></thead>
           <tbody>{recipe.ingredients.map(line => <tr key={line.ingredientId}><td>{line.ingredientName}</td><td>{line.quantity} {ingredientUnitLabels[line.unit]}</td></tr>)}</tbody></table>
-        {recipe.instructions && <><h3>Instructions</h3><p className="recipe-instructions">{recipe.instructions}</p></>}
-      </section>
+      </section>}
       {account?.household && <AvailabilityPreview key={`${account.id}-${account.household.id}-${recipe.id}`}
         storageKey={`foodbuddy:cooking:${account.id}:${account.household.id}:${recipe.id}`} recipe={recipe} onReload={reload}
         people={people} onPeopleChange={setPeople} />}
-      <DishNutrition key={recipe.id} recipe={recipe} people={selectedPeople} onReload={reload}
+      </div>
+      {recipe.instructions && <CookingSteps key={`${recipe.id}-${recipe.revision}`} instructions={recipe.instructions}
+        servingHint={canPreview && selectedPeople !== null && selectedPeople !== recipe.baseServings
+          ? 'Use the ingredient table for the quantities you need at this serving size.' : undefined} />}
+      </div>
+      <DishNutrition key={recipe.id} recipe={recipe} people={canPreview ? selectedPeople : recipe.baseServings} onReload={reload}
         onSaved={profile => setRecipe(current => current && ({ ...current, revision: profile.recipeRevision }))}
         onLogPortion={setLogging} />
       {logging && account?.household && <LogPortionDialog title={recipe.title} profile={logging}

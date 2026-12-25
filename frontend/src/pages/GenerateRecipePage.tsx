@@ -7,7 +7,7 @@ import type { GeneratedRecipeDraft, RecipeDetails } from '../api/recipes';
 export function GenerateRecipePage() {
   const navigate = useNavigate();
   const [dishName, setDishName] = useState('');
-  const [baseServings, setBaseServings] = useState('2');
+  const [baseServings, setBaseServings] = useState('1');
   const [draft, setDraft] = useState<GeneratedRecipeDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest, ApiError, describeApiError } from '../api/client';
 import { ingredientUnitLabels } from '../api/ingredients';
+import { parsePeople, PeopleInput } from './PeopleInput';
 import type { CookingReceipt, CookingRequest, RecipeAvailability, RecipeDetails } from '../api/recipes';
 
 interface Props {
@@ -34,8 +35,8 @@ export function AvailabilityPreview({ recipe, onReload, storageKey, people, onPe
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const headcount = Number(people);
-  const valid = people.trim() !== '' && Number.isInteger(headcount) && headcount > 0 && headcount <= 2147483647;
+  const headcount = parsePeople(people);
+  const valid = headcount !== null;
 
   useEffect(() => {
     if (pending) onPeopleChange(String(pending.people));
@@ -152,19 +153,13 @@ export function AvailabilityPreview({ recipe, onReload, storageKey, people, onPe
   return (
     <section className="settings-panel availability-panel">
       <div className="panel-heading">
-        <h2>Cooking preview</h2>
+        <h2>Ingredients{valid && ` for ${headcount} ${headcount === 1 ? 'person' : 'people'}`}</h2>
         <button className="button secondary-button" type="button" disabled={!valid || loading}
           onClick={() => setAttempt(value => value + 1)}>Refresh stock</button>
       </div>
       {confirmError && <p role="alert" className="form-error">{confirmError}</p>}
-      <div className="form">
-        <label>Number of people
-          <input type="number" required min="1" max="2147483647" step="1" inputMode="numeric"
-            value={people} aria-invalid={!valid} aria-describedby={!valid ? 'people-error' : undefined}
-            onChange={event => { onPeopleChange(event.target.value); setConfirmError(null); }} />
-        </label>
-      </div>
-      {!valid ? <p id="people-error" role="alert" className="form-error">Enter a positive whole number of people.</p>
+      <PeopleInput value={people} onChange={value => { onPeopleChange(value); setConfirmError(null); }} />
+      {!valid ? null
         : loading ? <p role="status">Checking stock…</p>
         : error ? <p role="alert" className="form-error">{error}</p>
         : current && current.recipeRevision !== recipe.revision ? (
@@ -195,7 +190,8 @@ export function AvailabilityPreview({ recipe, onReload, storageKey, people, onPe
                 </button>
               </div>
             )}
-            <h3>Proposed batch deductions</h3>
+            <details className="stock-deductions">
+            <summary>Proposed batch deductions</summary>
             <ul className="batch-list">{current.ingredients.map(line => (
               <li key={line.ingredientId}>
                 <strong>{line.ingredientName}</strong>
@@ -206,7 +202,8 @@ export function AvailabilityPreview({ recipe, onReload, storageKey, people, onPe
                   ))}</ul>}
               </li>
             ))}</ul>
-            <p className="field-hint">Preview only. Stock balances are unchanged.</p>
+            </details>
+            <p className="field-hint">Confirm cooking to deduct these ingredients from your pantry.</p>
             <button type="button" className="button" disabled={!current.readyToCook || confirming}
               onClick={() => confirm({ people: headcount, expectedRevision: current.recipeRevision, requestKey: crypto.randomUUID() })}>
               Confirm cooking

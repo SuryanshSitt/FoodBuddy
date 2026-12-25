@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { apiRequest, describeApiError } from '../api/client';
-import type { PantrySuggestions, RecipeCatalog } from '../api/recipes';
+import type { PantrySuggestions, RecipeCatalog, RecipeSummary } from '../api/recipes';
 import { Pagination } from '../components/Pagination';
+import { PeopleInput, parsePeople } from '../components/PeopleInput';
+import { ArrowRight, Bookmark, ChartNoAxesColumn, ChevronDown, Clock, LoaderCircle } from 'lucide-react';
+import { RecipeArt } from '../components/RecipeArt';
 
 export function RecipesPage() {
+  const [params, setParams] = useSearchParams();
+  const people = params.get('people') ?? '1';
+  const count = parsePeople(people);
   const [catalog, setCatalog] = useState<RecipeCatalog | null>(null);
   const [page, setPage] = useState(0);
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -56,17 +62,40 @@ export function RecipesPage() {
     (maxTime === 'ANY' || (recipe.cookingMinutes != null && recipe.cookingMinutes <= Number(maxTime)))
     && (difficulty === 'ANY' || recipe.difficulty === difficulty));
 
+  function recipeLink(recipe: RecipeSummary, illustrated = false) {
+    const search = count && count > 1 && !recipe.archived ? `?people=${count}` : '';
+    const content = <>
+      {illustrated && <RecipeArt title={recipe.title} />}
+      <span className="recipe-copy">
+        <strong>{recipe.title}</strong>
+        {recipe.archived && <small>{recipe.baseServings} {recipe.baseServings === 1 ? 'serving' : 'servings'} · Archived</small>}
+        {illustrated && <small className="recipe-meta">
+          {recipe.cookingMinutes != null && <span><Clock size={16} aria-hidden="true" />{recipe.cookingMinutes} min</span>}
+          {recipe.difficulty && <span><ChartNoAxesColumn size={17} aria-hidden="true" />{recipe.difficulty.toLowerCase()}</span>}
+        </small>}
+      </span>
+      <ArrowRight className="recipe-arrow" size={19} aria-hidden="true" />
+    </>;
+    if (count === null && !recipe.archived) return <span className="recipe-title" aria-disabled="true">{content}</span>;
+    return <Link to={`/recipes/${recipe.id}${search}`} aria-label={recipe.title} className="recipe-title">{content}</Link>;
+  }
+
   return (
-    <div className="recipe-page">
-      <div className="page-heading"><h1>Recipes</h1></div>
-      <section className="settings-panel">
+    <div className="recipe-page recipe-browser">
+      <div className="page-heading kitchen-banner recipe-banner">
+        <h1>Recipes</h1>
+        <p>Choose how many people you’re cooking for.</p>
+        <PeopleInput value={people} onChange={value => setParams({ people: value }, { replace: true })} />
+      </div>
+      <section className="suggestions">
         <h2>From your pantry</h2>
-        <p className="field-hint">Recipes are suggested automatically using your usable groceries.</p>
         {suggestionError || suggestions?.status === 'FAILED' ? <>
           <p role="alert" className="form-error">{suggestionError || suggestions?.message || 'Recipe suggestions unavailable.'}</p>
           <button type="button" className="button secondary-button" onClick={() => { setSuggestions(null); setRetry(value => value + 1); }}>Retry suggestions</button>
-        </> : !suggestions || suggestions.status === 'GENERATING' ? <p role="status">Finding recipes from your pantry…</p>
-          : suggestions.status === 'EMPTY' ? <p className="field-hint">{suggestions.message}</p>
+        </> : !suggestions || suggestions.status === 'GENERATING' ? <p className="recipe-loading" role="status"><LoaderCircle aria-hidden="true" />Finding recipes from your pantry…</p>
+          : suggestions.status === 'EMPTY' ? <div className="empty-suggestions">
+            <p>{suggestions.message}</p><Link className="button button-link secondary-button" to="/pantry">Open pantry <ArrowRight size={17} aria-hidden="true" /></Link>
+          </div>
           : <>
             <div className="form-actions recipe-filters">
               <label>Cooking time<select value={maxTime} onChange={event => setMaxTime(event.target.value)}>
@@ -79,14 +108,11 @@ export function RecipesPage() {
               </select></label>
             </div>
             {filtered.length === 0 ? <p className="field-hint">{suggestions.recipes.length ? 'No recipes match these filters.' : 'No cookable recipes found for the current pantry.'}</p>
-              : <ul className="recipe-list">{filtered.map(recipe => <li key={recipe.id}>
-                <Link to={`/recipes/${recipe.id}`} className="recipe-title">{recipe.title}</Link>
-                <span>{recipe.cookingMinutes} min · {recipe.difficulty?.toLowerCase()} · {recipe.baseServings} servings</span>
-              </li>)}</ul>}
+              : <ul className="recipe-grid">{filtered.map(recipe => <li key={recipe.id}>{recipeLink(recipe, true)}</li>)}</ul>}
           </>}
       </section>
-      <details className="settings-panel">
-        <summary>Saved recipes</summary>
+      <details className="settings-panel saved-recipes">
+        <summary><Bookmark size={21} aria-hidden="true" />Saved recipes<ChevronDown size={20} aria-hidden="true" /></summary>
         <label className="checkbox-label"><input type="checkbox" checked={includeArchived} onChange={event => { setIncludeArchived(event.target.checked); setPage(0); }} /> Include archived recipes</label>
         {loading ? <p role="status">Loading recipes…</p> : error ? (
           <><p role="alert" className="form-error">{error}</p><button className="button secondary-button" onClick={() => setAttempt(value => value + 1)}>Try again</button></>
@@ -94,8 +120,7 @@ export function RecipesPage() {
           <>
             <ul className="recipe-list">{catalog.items.map(recipe => (
               <li key={recipe.id}>
-                <Link to={`/recipes/${recipe.id}`} className="recipe-title">{recipe.title}</Link>
-                <span>{recipe.baseServings} {recipe.baseServings === 1 ? 'serving' : 'servings'}{recipe.archived ? ' · Archived' : ''}</span>
+                {recipeLink(recipe)}
               </li>
             ))}</ul>
             <Pagination page={catalog.page} totalPages={catalog.totalPages} onPageChange={setPage} label="Recipe pages" />

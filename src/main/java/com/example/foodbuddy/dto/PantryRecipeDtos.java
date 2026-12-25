@@ -15,7 +15,7 @@ public final class PantryRecipeDtos {
     public record PantryIngredient(Long ingredientId, String name, IngredientUnit unit, BigDecimal usableQuantity,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) String description) {}
     public record Draft(@NotBlank @Size(max = 200) String title,
-                        @NotNull @Min(1) @Max(50) Integer baseServings,
+                        @NotNull @Min(1) @Max(1) Integer baseServings,
                         @NotBlank @Size(max = 12000) String instructions,
                         @NotNull @Min(1) @Max(1440) Integer cookingMinutes,
                         @NotNull RecipeDifficulty difficulty,

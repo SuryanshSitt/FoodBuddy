@@ -107,11 +107,11 @@ class AuthHouseholdTests {
             long expired = body(owner.json("POST", "/api/ingredients", Map.of("name", "Expired peas", "unit", "GRAM",
                     "initialQuantity", "100", "expiresOn", LocalDate.now(ZoneOffset.UTC).minusDays(1).toString()))).get("id").asLong();
             var macros = new GeneratedRecipeDtos.Macros(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO);
-            var valid = new PantryRecipeDtos.Draft("Rice bowl", 2, "Cook rice.", 20, RecipeDifficulty.EASY,
+            var valid = new PantryRecipeDtos.Draft("Rice bowl", 1, "Cook rice.", 20, RecipeDifficulty.EASY,
                     List.of(new RecipeDtos.Line(rice, new BigDecimal("200"))), macros);
-            var bad = new PantryRecipeDtos.Draft("Too much rice", 2, "Cook rice.", 10, RecipeDifficulty.EASY,
+            var bad = new PantryRecipeDtos.Draft("Too much rice", 1, "Cook rice.", 10, RecipeDifficulty.EASY,
                     List.of(new RecipeDtos.Line(rice, new BigDecimal("999"))), macros);
-            var expiredDraft = new PantryRecipeDtos.Draft("Expired peas", 2, "Cook peas.", 15, RecipeDifficulty.EASY,
+            var expiredDraft = new PantryRecipeDtos.Draft("Expired peas", 1, "Cook peas.", 15, RecipeDifficulty.EASY,
                     List.of(new RecipeDtos.Line(expired, BigDecimal.TEN)), macros);
             when(gemini.suggest(anyList())).thenAnswer(invocation -> {
                 List<PantryRecipeDtos.PantryIngredient> pantry = invocation.getArgument(0);
@@ -121,11 +121,18 @@ class AuthHouseholdTests {
             });
             JsonNode result = suggestionsReady(owner);
             assertThat(result.get("recipes").size()).isEqualTo(1);
+            assertThat(result.get("recipes").get(0).get("baseServings").asInt()).isEqualTo(1);
             assertThat(result.get("recipes").get(0).get("cookingMinutes").asInt()).isEqualTo(20);
             assertThat(result.get("recipes").get(0).get("difficulty").asText()).isEqualTo("EASY");
             long recipeId = result.get("recipes").get(0).get("id").asLong();
             assertThat(body(owner.get("/api/recipes/" + recipeId + "/macros")).get("complete").asBoolean()).isTrue();
             assertThat(body(owner.get("/api/recipes/" + recipeId + "/availability?people=2")).get("readyToCook").asBoolean()).isTrue();
+            JsonNode group = body(owner.get("/api/recipes/" + recipeId + "/availability?people=3"));
+            assertThat(group.get("readyToCook").asBoolean()).isFalse();
+            assertThat(group.get("ingredients").get(0).get("requiredQuantity").asText()).isEqualTo("600");
+            assertThat(group.get("ingredients").get(0).get("missingQuantity").asText()).isEqualTo("100");
+            assertThat(body(owner.get("/api/recipes/" + recipeId + "/macros?people=3"))
+                    .get("selected").get("protein").asText()).isEqualTo("30.0");
             assertThat(suggestionsReady(owner).get("recipes").get(0).get("id").asLong()).isEqualTo(recipeId);
             verify(gemini, times(1)).suggest(anyList());
             receiveBatch(owner, rice, "100", LocalDate.now(ZoneOffset.UTC), null);

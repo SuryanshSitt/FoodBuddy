@@ -37,6 +37,12 @@ describe('recipe management', () => {
     render(<MemoryRouter><RecipesPage /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Quick rice' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Slow rice' })).toBeInTheDocument();
+    const people = screen.getByLabelText('Number of people');
+    expect(people).toHaveValue(1);
+    expect(screen.queryByText(/2 servings/)).not.toBeInTheDocument();
+    fireEvent.change(people, { target: { value: '3' } });
+    expect(screen.getByRole('link', { name: 'Quick rice' })).toHaveAttribute('href', '/recipes/1?people=3');
+    expect(fetchMock.mock.calls.filter(([path]) => path.startsWith('/api/recipes/suggestions'))).toHaveLength(1);
     expect(screen.queryByRole('link', { name: 'New recipe' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Generate recipe' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Cooking time'), { target: { value: '15' } });
@@ -46,6 +52,33 @@ describe('recipe management', () => {
     expect(screen.getByRole('link', { name: 'Slow rice' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Quick rice' })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/recipes/suggestions?retry=false', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('opens a saved recipe at the count chosen in Recipes and scales the quantities locally through the API', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (path: string) => {
+      if (path === '/api/recipes/6') return json({ id: 6, revision: 1, title: 'Rice bowl', baseServings: 3, archived: false,
+        instructions: 'Cook the rice.', ingredients: [{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', quantity: '300' }] });
+      const people = Number(new URL(path, 'http://localhost').searchParams.get('people'));
+      if (path.startsWith('/api/recipes/6/macros')) {
+        const totals = { protein: '10', carbohydrate: '20', fat: '0' };
+        return json({ recipeId: 6, recipeRevision: 1, baseServings: 3, people, needsReview: false, complete: true,
+          baseDisplay: totals, perServing: totals, selected: { ...totals, protein: String(people * 10) } });
+      }
+      return json({ recipeId: 6, recipeRevision: 1, baseServings: 3, people, readyToCook: true, suggestedPeople: null,
+        ingredients: [{ ingredientId: 1, ingredientName: 'Rice', unit: 'GRAM', requiredQuantity: String(people * 100),
+          usableQuantity: '500', missingQuantity: '0', compatible: true, deductions: [] }] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<MemoryRouter initialEntries={['/recipes/6?people=4']}><Routes>
+      <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+    </Routes></MemoryRouter>);
+    expect(await screen.findByRole('cell', { name: '400 g' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Number of people')).toHaveValue(4);
+    expect(screen.queryByRole('cell', { name: '300 g' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '1' } });
+    expect(await screen.findByRole('cell', { name: '100 g' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: '400 g' })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.every(([path]) => path.startsWith('/api/recipes/6'))).toBe(true);
   });
 
   it('logs a personal portion through the recipe and opens the selected diary date', async () => {
@@ -209,6 +242,15 @@ describe('recipe management', () => {
         return json(recipe);
       }
       if (path === '/api/recipes/1') return json(recipe);
+      if (path.startsWith('/api/recipes/1/availability')) {
+        const people = Number(new URL(path, 'http://localhost').searchParams.get('people'));
+        return json({ recipeId: 1, recipeRevision: recipe!.revision, baseServings: recipe!.baseServings,
+          people, readyToCook: false, suggestedPeople: null, ingredients: recipe!.ingredients.map(line => ({
+            ...line, requiredQuantity: String(Number(line.quantity) * people / recipe!.baseServings),
+            usableQuantity: '0', missingQuantity: String(Number(line.quantity) * people / recipe!.baseServings),
+            compatible: true, deductions: [],
+          })) });
+      }
       if (path.startsWith('/api/recipes/1/macros')) {
         const empty = { protein: null, carbohydrate: null, fat: null };
         return json({ recipeId: 1, recipeRevision: recipe!.revision, baseServings: recipe!.baseServings,
@@ -237,9 +279,9 @@ describe('recipe management', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
 
     expect(await screen.findByRole('heading', { name: 'Rice and peas' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Base servings: 2' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '200 g' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '100 g' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Number of people')).toHaveValue(1);
+    expect(await screen.findByRole('row', { name: 'Rice 100 g 0 g 100 g' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'Peas 50 g 0 g 50 g' })).toBeInTheDocument();
     expect(screen.getByText('Cook together.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit recipe' }));
@@ -248,8 +290,8 @@ describe('recipe management', () => {
     fireEvent.change(screen.getByLabelText('Quantity 1 (g)'), { target: { value: '300' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByRole('heading', { name: 'Rice and peas for three' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Base servings: 3' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '300 g' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Number of people')).toHaveValue(1);
+    expect(await screen.findByRole('row', { name: 'Rice 100 g 0 g 100 g' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/recipes/1', expect.objectContaining({ method: 'PUT', body: expect.stringContaining('"expectedRevision":1') }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Archive recipe' }));

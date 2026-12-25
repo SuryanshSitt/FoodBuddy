@@ -6,6 +6,7 @@ import { ReceiptForm } from '../components/ReceiptForm';
 import { BatchEditForm } from '../components/BatchEditForm';
 import { Pagination } from '../components/Pagination';
 import { IngredientSearch } from '../components/IngredientSearch';
+import { Plus, ShoppingBasket, Boxes, History, PackageOpen } from 'lucide-react';
 
 export function PantryPage() {
   const [stock, setStock] = useState<StockPage<StockSummary> | null>(null);
@@ -82,11 +83,12 @@ export function PantryPage() {
 
   return (
     <div className="pantry-page">
-      <div className="page-heading">
+      <div className="page-heading kitchen-banner pantry-banner">
+        <span className="kitchen-art art-groceries" aria-hidden="true" />
         <h1>Pantry</h1>
         {!adding && !receiving && !editing && <div className="form-actions">
-          <button className={`button${stock && stock.totalElements > 0 ? ' secondary-button' : ''}`} onClick={() => { setAdding(true); setFeedback(null); }}>Add ingredient</button>
-          {stock && stock.totalElements > 0 && <button className="button" onClick={() => { setReceiptIngredientId(undefined); setReceiving(true); setFeedback(null); }}>Add groceries</button>}
+          <button className={`button${stock && stock.totalElements > 0 ? ' secondary-button' : ''}`} onClick={() => { setAdding(true); setFeedback(null); }}><Plus size={18} aria-hidden="true" />Add ingredient</button>
+          {stock && stock.totalElements > 0 && <button className="button" onClick={() => { setReceiptIngredientId(undefined); setReceiving(true); setFeedback(null); }}><ShoppingBasket size={18} aria-hidden="true" />Add groceries</button>}
         </div>}
       </div>
       {feedback && <p role="status" className="form-success">{feedback}</p>}
@@ -144,7 +146,7 @@ export function PantryPage() {
         setAttempt(value => value + 1);
       }} />}
       <section className="settings-panel catalog-panel" aria-labelledby="catalog-heading">
-        <h2 id="catalog-heading">Ingredients</h2>
+        <h2 id="catalog-heading"><PackageOpen aria-hidden="true" />Ingredients</h2>
         {loading ? <p role="status">Loading pantry…</p> : loadError ? (
           <>
             <p className="form-error" role="alert">{loadError}</p>
@@ -167,7 +169,7 @@ export function PantryPage() {
         )}
       </section>
       {!loading && !loadError && <section className="settings-panel" aria-labelledby="batches-heading">
-        <h2 id="batches-heading">Grocery batches</h2>
+        <h2 id="batches-heading"><Boxes aria-hidden="true" />Grocery batches</h2>
         {!batches || batches.items.length === 0 ? <p className="field-hint">No grocery purchases recorded yet.</p> : (
           <>
             <ul className="batch-list">{batches.items.map(batch => (
@@ -195,7 +197,7 @@ export function PantryPage() {
         )}
       </section>}
       {!loading && !loadError && <section className="settings-panel" aria-labelledby="history-heading">
-        <h2 id="history-heading">Stock movement history</h2>
+        <h2 id="history-heading"><History aria-hidden="true" />Stock movement history</h2>
         {!history || history.items.length === 0 ? <p className="field-hint">No stock movements yet.</p> : (
           <>
             <ul className="batch-list">{history.items.map(movement => (

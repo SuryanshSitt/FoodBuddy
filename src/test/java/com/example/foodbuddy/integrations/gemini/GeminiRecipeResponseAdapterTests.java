@@ -16,12 +16,14 @@ class GeminiRecipeResponseAdapterTests {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var adapter = new GeminiRecipeResponseAdapter(mapper, factory.getValidator());
             String result = """
-                    {"recipes":[{"title":"Rice bowl","baseServings":2,"instructions":"Cook rice.",
+                    {"recipes":[{"title":"Rice bowl","baseServings":1,"instructions":"Cook rice.",
                     "cookingMinutes":20,"difficulty":"EASY","ingredients":[{"ingredientId":1,"quantity":200}],
                     "macros":{"protein":10,"carbohydrate":45,"fat":0}}]}
                     """;
             assertThat(adapter.adaptSuggestions(envelope(mapper, result))).singleElement()
                     .satisfies(draft -> assertThat(draft.cookingMinutes()).isEqualTo(20));
+            assertThatThrownBy(() -> adapter.adaptSuggestions(envelope(mapper, result.replace("\"baseServings\":1", "\"baseServings\":3"))))
+                    .isInstanceOf(ResponseStatusException.class);
             assertThatThrownBy(() -> adapter.adaptSuggestions(envelope(mapper, result.replace("EASY", "UNKNOWN"))))
                     .isInstanceOf(ResponseStatusException.class);
             assertThatThrownBy(() -> adapter.adaptSuggestions(envelope(mapper, result.replace("cookingMinutes\":20", "cookingMinutes\":-1"))))

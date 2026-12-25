@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router';
+import { CookingPot } from 'lucide-react';
 import { apiRequest, ApiError, describeApiError } from '../api/client';
 import { useAuth } from '../components/AuthProvider';
 
@@ -46,7 +47,7 @@ export function SignInPage() {
   return (
     <main className="auth-page">
       <div className="auth-card">
-        <p className="brand auth-brand">FoodBuddy</p>
+        <p className="brand auth-brand"><CookingPot aria-hidden="true" />FoodBuddy</p>
         <h1>{registering ? 'Create your account' : 'Sign in'}</h1>
         {feedback && <p role="status" className="form-success">{feedback}</p>}
         {error && <p role="alert" className="form-error">{error}</p>}

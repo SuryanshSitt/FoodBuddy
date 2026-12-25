@@ -130,10 +130,11 @@ export function DishNutrition({ recipe, people, onSaved, onReload, onLogPortion 
             <table className="catalog-table availability-table">
               <thead><tr><th scope="col">Serving size</th>{nutrients.map(({ key, label }) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
               <tbody>
-                <NutritionRow label={profile.needsReview ? `Previous totals${profile.reviewedBaseServings === null ? '' : ` (${profile.reviewedBaseServings} servings)`}` : `Base (${profile.baseServings} servings)`} totals={profile.baseDisplay} />
+                {(profile.needsReview || profile.baseServings !== 1) &&
+                  <NutritionRow label={profile.needsReview ? `Previous totals${profile.reviewedBaseServings === null ? '' : ` (${profile.reviewedBaseServings} servings)`}` : `Base (${profile.baseServings} servings)`} totals={profile.baseDisplay} />}
                 {!profile.needsReview && <>
                   <NutritionRow label="One serving" totals={profile.perServing} />
-                  {selected && <NutritionRow label={`Selected (${people} ${people === 1 ? 'person' : 'people'})`} totals={selected} />}
+                  {selected && people !== 1 && <NutritionRow label={`Selected (${people} people)`} totals={selected} />}
                 </>}
               </tbody>
             </table>

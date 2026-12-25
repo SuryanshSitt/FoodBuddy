@@ -133,10 +133,10 @@ export function DiaryPage() {
   }
 
   return (
-    <div className="recipe-page">
+    <div className="recipe-page diary-page">
       <h1>Diary</h1>
       <section className="settings-panel">
-        <div className="panel-heading"><h2>Daily intake</h2>{account?.household && <Link to="/recipes">Log from a recipe</Link>}</div>
+        <div className="panel-heading"><h2>Daily intake</h2>{account?.household && <Link className="button button-link" to="/recipes">Log from a recipe</Link>}</div>
         <div className="form diary-date"><label>Diary date<input type="date" required value={date}
           disabled={busy} onChange={event => changeDate(event.target.value)} /></label></div>
         {loading ? <p role="status">Loading diary…</p>
